@@ -157,6 +157,11 @@ static struct {
  * en m/s ici, comme le reste du simulateur. */
 #define KN_TO_MS 0.514444
 
+/* Point de départ du bateau simulé : 46°07'N 1°15'W, choisi pour que les
+ * cibles AIS RÉELLES relayées par n2k-mux-sim-run soient à portée. */
+#define SIM_LAT0 (46.0 + 7.0 / 60.0)
+#define SIM_LON0 (-(1.0 + 15.0 / 60.0))
+
 /* Scénarios d'homme à la mer (clé « mob » du fichier de pilotage) ; détaillés
  * plus bas, à mob_update(). */
 #define MOB_BUTTON 1   /* bouton MOB de la table à cartes */
@@ -528,18 +533,64 @@ static void mob_update(double t)
                          : MOB_FIX_MIN + (MOB_FIX_MAX - MOB_FIX_MIN) * mob_rnd01());
 }
 
+/* --- Cap en « auto » : PILOTE AU VENT -----------------------------------------
+ * Cocher « auto » sur le cap ne fait plus virer le bateau en S : il TIENT LE
+ * TWA qu'il avait à l'instant de la bascule, comme un pilote en mode vent. Le
+ * vent tourne (aléa, sinusoïde, réglage), le cap le suit ; la route fond, la
+ * vitesse polaire et tout le reste en découlent.
+ *   - TWA tenu = TWD − cap de référence, figé à la bascule. Référence = dernier
+ *     cap réglé ; au démarrage, le centre écrit par l'interface (« hdg = auto
+ *     N ») ; à défaut, 90°. Aucun saut à la bascule.
+ *   - Le cap rejoint sa consigne (TWD − TWA tenu) à HDG_RATE_MAX au plus,
+ *     comme un vrai pilote : un coup de curseur de 40° sur le TWD fait virer le
+ *     bateau en une douzaine de secondes au lieu de le téléporter, et la
+ *     giration publiée (ROT) reste vraisemblable.
+ *   - TWA = TWD − cap, le vent vrai « fond » que le simulateur publie ; c'est
+ *     lui que montre l'interface. */
+#define HDG_RATE_MAX 3.0   /* °/s, vitesse de virage maximale du pilote */
+
+static struct {
+    int    on;     /* pilote au vent engagé */
+    double twa;    /* TWA tenu, signé (−180, 180] */
+} g_hold;
+
+static double signed180(double a) { a = norm360(a); return a > 180.0 ? a - 360.0 : a; }
+
+static double heading_update(double dt)
+{
+    if (!isnan(g_ctl.hdg)) {                     /* cap RÉGLÉ */
+        g_ai_hdg.last = g_ctl.hdg;
+        g_ai_hdg.has_last = 1;
+        g_hold.on = 0;
+        boat.rot = 0.0;
+        return norm360(g_ctl.hdg);
+    }
+    double cur = boat.hdg;
+    if (!g_hold.on) {                            /* bascule en auto */
+        double ref = g_ai_hdg.has_last ? g_ai_hdg.last
+                   : (!isnan(g_ctl.c_hdg) ? g_ctl.c_hdg : 90.0);
+        g_hold.twa = signed180(boat.twd - ref);
+        g_hold.on  = 1;
+        cur = norm360(ref);
+    }
+    double target = norm360(boat.twd - g_hold.twa);
+    double err = signed180(target - cur);        /* par le plus court */
+    double lim = HDG_RATE_MAX * dt;
+    if (err >  lim) err =  lim;
+    if (err < -lim) err = -lim;
+    boat.rot = dt > 0.0 ? err / dt : 0.0;
+    return norm360(cur + err);
+}
+
 static void boat_update(double t)
 {
-    if (!boat.init) { boat.lat = 47.5000; boat.lon = -3.0000; boat.last_t = t; boat.init = 1; }
+    if (!boat.init) { boat.lat = SIM_LAT0; boat.lon = SIM_LON0; boat.last_t = t; boat.init = 1; }
     double dt = t - boat.last_t;
     boat.last_t = t;
     if (dt < 0) dt = 0;
 
-    /* --- ENTRÉES : cap et courant. Chacun vient du fichier de contrôle s'il y
-     * est fixé, sinon d'une sinusoïde. --- */
-    /* cap : vire en S (±55°) ; la giration est la dérivée du cap */
-    boat.hdg = input_value(&g_ai_hdg, g_ctl.hdg, g_ctl.c_hdg, 90.0,
-                           t, 55.0, 70.0, 1, &boat.rot);
+    /* --- ENTRÉES : courant (fichier de contrôle, sinon sinusoïde). Le CAP
+     * vient après le vent : en « auto », il en dépend (pilote au vent). --- */
     boat.set = input_value(&g_ai_set, g_ctl.set, g_ctl.c_set, 120.0,
                            t, 10.0, 40.0, 1, NULL);
     boat.drift = input_value(&g_ai_drift, g_ctl.drift, g_ctl.c_drift, 0.5,
@@ -576,6 +627,9 @@ static void boat_update(double t)
         boat.tws_base = boat.tws;
     }
     if (boat.tws < 0) boat.tws = 0;
+
+    /* --- CAP : réglé, ou « auto » = PILOTE AU VENT (TWA tenu). --- */
+    boat.hdg = heading_update(dt);
     boat.twa = norm360(boat.twd - boat.hdg);
 
     /* --- VENT VRAI RÉFÉRENCÉ EAU : vent vrai moins le courant, ramené à
@@ -959,33 +1013,6 @@ static void e_depth(double t)   /* 128267 → DPT (minimum DST bâbord/tribord) 
  * PGN pour reconstruire le train de bits VDM (un champ manquant → message ignoré
  * en silence). Modelé sur des trames réelles em-trak/DataHub. */
 
-static void ais_class_b(int src, unsigned mmsi, double lat, double lon,
-                        double cog, double sog)
-{
-    char f[1024];
-    snprintf(f, sizeof f,
-        "\"Message ID\":{\"value\":18,\"name\":\"Standard Class B position report\"},"
-        "\"Repeat Indicator\":{\"value\":0,\"name\":\"Initial\"},"
-        "\"User ID\":{\"value\":\"%u\",\"key\":true},"
-        "\"Longitude\":%.6f,\"Latitude\":%.6f,"
-        "\"Position Accuracy\":{\"value\":0,\"name\":\"Low\"},"
-        "\"RAIM\":{\"value\":0,\"name\":\"not in use\"},"
-        "\"Time Stamp\":{\"value\":30},"
-        "\"COG\":%.1f,\"SOG\":%.2f,"
-        "\"Communication State\":\"FF FF 07\","
-        "\"AIS Transceiver information\":{\"value\":1,\"name\":\"Channel B VDL reception\"},"
-        "\"Heading\":%.1f,\"Regional Application\":\"FF\","
-        "\"Unit type\":{\"value\":0,\"name\":\"SOTDMA\"},"
-        "\"Integrated Display\":{\"value\":0,\"name\":\"No\"},"
-        "\"DSC\":{\"value\":0,\"name\":\"No\"},"
-        "\"Band\":{\"value\":0,\"name\":\"Top 525 kHz of marine band\"},"
-        "\"Can handle Msg 22\":{\"value\":0,\"name\":\"No\"},"
-        "\"AIS mode\":{\"value\":0,\"name\":\"Autonomous\"},"
-        "\"AIS communication state\":{\"value\":0,\"name\":\"SOTDMA\"}",
-        mmsi, lon, lat, cog, sog, cog);
-    emit(4, src, 129039, "AIS Class B Position Report", f);
-}
-
 /* `nav` : statut de navigation AIS. 0 = en route au moteur, 14 = AIS-SART,
  * le statut que porte une balise MOB ou SART.
  * `fix` : 0 = l'émetteur n'a PAS de position (récepteur GNSS pas encore
@@ -1041,41 +1068,6 @@ static void ais_static_a(int src, unsigned mmsi, const char *name)
         "\"AIS Transceiver information\":{\"value\":1,\"name\":\"Channel B VDL reception\"}",
         mmsi, name);
     emit(6, src, 129809, "AIS Class B static data (msg 24 Part A)", f);
-}
-
-/* 129810 : Class B static msg 24 partie B (type/dimensions). */
-static void ais_static_b(int src, unsigned mmsi)
-{
-    char f[640];
-    snprintf(f, sizeof f,
-        "\"Message ID\":{\"value\":24,\"name\":\"Static data report\"},"
-        "\"Repeat Indicator\":{\"value\":0,\"name\":\"Initial\"},"
-        "\"User ID\":{\"value\":\"%u\",\"key\":true},"
-        "\"Type of ship\":{\"value\":36,\"name\":\"Sailing\"},"
-        "\"Vendor ID\":\"SIM\",\"Callsign\":\"SIM1\","
-        "\"Length\":12.0,\"Beam\":4.0,"
-        "\"Position reference from Starboard\":0.0,"
-        "\"Position reference from Bow\":0.0,"
-        "\"Mothership User ID\":{\"value\":\"000000000\",\"key\":true},"
-        "\"GNSS type\":{\"value\":0,\"name\":\"Default: undefined\"},"
-        "\"AIS Transceiver information\":{\"value\":1,\"name\":\"Channel B VDL reception\"}",
-        mmsi);
-    emit(6, src, 129810, "AIS Class B static data (msg 24 Part B)", f);
-}
-
-static void e_ais(double t)
-{
-    double dl = 0.0010 * sin(t / 30.0);
-    /* 227000002 vue par les DEUX sources → dédup (em-trak gagne) */
-    ais_class_b(AIS_SRC, 227000002, 47.512 + dl, -3.020, 120.0, 3.0);
-    ais_class_b(DH_SRC,  227000002, 47.512 + dl, -3.020, 120.0, 3.0);
-    /* 227000001 em-trak seule ; 227000003 DataHub seule (union, classe A) */
-    ais_class_b(AIS_SRC, 227000001, 47.505 + dl, -3.010,  90.0, 4.0);
-    ais_class_a(DH_SRC,  227000003, 47.490 + dl, -2.995, 200.0, 6.0, 0,
-                "Under way using engine", 1);
-    /* statiques (noms/types) pour la cible 227000002 */
-    ais_static_a(AIS_SRC, 227000002, "SIM CLASSB");
-    ais_static_b(AIS_SRC, 227000002);
 }
 
 /* --- Homme à la mer : PGN 127233 OU balise AIS-MOB ---------------------------
@@ -1418,8 +1410,8 @@ static void a_gsv(double t)        /* 129540 GNSS Sats in View (fast-packet) */
  * Les PGN AIS ne sont PAS alignés octet → packer au bit près. Le buffer doit
  * être pré-mis à 0. Tous fast-packet : emit_frame émet le message complet, le
  * ydraw-bridge re-fragmente. Layouts/échelles validés par aller-retour analyzer.
- * Les deux sources (em-trak + DataHub) émettent la même cible 227000002 : en N2K
- * direct, c'est qtVlm qui dédoublonne par MMSI (pas d'arbitrage n2k-mux ici). */
+ * Seule la balise AIS-MOB en émet : les cibles AIS de la chaîne simulée sont
+ * celles, RÉELLES, du bus (relayées par n2k-mux-sim-run). */
 static void putbits(uint8_t *b, int *pos, uint64_t val, int bits)
 {
     for (int i = 0; i < bits; i++)
@@ -1440,36 +1432,6 @@ static void putstr_fix(uint8_t *b, int *pos, const char *s, int nbytes)
 }
 
 static uint64_t b32(double deg) { return (uint64_t)(int64_t)lround(deg / 1e-7); }
-
-static void a_ais_class_b(int src, unsigned mmsi, double lat, double lon,
-                          double cog, double sog, double hdg)
-{
-    uint8_t b[27]; memset(b, 0, sizeof b); int p = 0;
-    putbits(b,&p, 18, 6);                                   /* Message ID */
-    putbits(b,&p, 0, 2);                                    /* Repeat Indicator */
-    putbits(b,&p, mmsi, 32);                                /* User ID (MMSI) */
-    putbits(b,&p, b32(lon), 32);                            /* Longitude */
-    putbits(b,&p, b32(lat), 32);                            /* Latitude */
-    putbits(b,&p, 0, 1);                                    /* Position Accuracy */
-    putbits(b,&p, 0, 1);                                    /* RAIM */
-    putbits(b,&p, 30, 6);                                   /* Time Stamp */
-    putbits(b,&p, (uint64_t)lround(DEG2RAD(cog)/1e-4), 16); /* COG */
-    putbits(b,&p, (uint64_t)lround(sog/0.01), 16);          /* SOG */
-    putbits(b,&p, 0x7ffff, 19);                             /* Communication State */
-    putbits(b,&p, 1, 5);                                    /* Transceiver (Channel B) */
-    putbits(b,&p, (uint64_t)lround(DEG2RAD(hdg)/1e-4), 16); /* Heading */
-    putbits(b,&p, 0xff, 8);                                 /* Regional Application */
-    putbits(b,&p, 0x3, 2);                                  /* Regional Application B */
-    putbits(b,&p, 0, 1);                                    /* Unit type */
-    putbits(b,&p, 0, 1);                                    /* Integrated Display */
-    putbits(b,&p, 0, 1);                                    /* DSC */
-    putbits(b,&p, 0, 1);                                    /* Band */
-    putbits(b,&p, 0, 1);                                    /* Can handle Msg 22 */
-    putbits(b,&p, 0, 1);                                    /* AIS mode */
-    putbits(b,&p, 0, 1);                                    /* AIS communication state */
-    putbits(b,&p, 0x7fff, 15);                              /* Reserved */
-    emit_frame(4, src, 129039, b, 27);
-}
 
 /* `fix` : 0 = émetteur sans position. Les champs portent alors la sentinelle
  * N2K « non disponible » (0x7FFFFFFF pour la position, 0xFFFF pour les
@@ -1515,29 +1477,6 @@ static void a_ais_static_a(int src, unsigned mmsi, const char *name)
     emit_frame(6, src, 129809, b, 27);
 }
 
-static void a_ais_static_b(int src, unsigned mmsi)
-{
-    uint8_t b[35]; memset(b, 0, sizeof b); int p = 0;
-    putbits(b,&p, 24, 6);
-    putbits(b,&p, 0, 2);
-    putbits(b,&p, mmsi, 32);
-    putbits(b,&p, 36, 8);                                   /* Type of ship = Sailing */
-    putstr_fix(b,&p, "SIM", 7);                             /* Vendor ID (56 bits) */
-    putstr_fix(b,&p, "SIM1", 7);                            /* Callsign (56 bits) */
-    putbits(b,&p, (uint64_t)lround(12.0/0.1), 16);          /* Length */
-    putbits(b,&p, (uint64_t)lround(4.0/0.1), 16);           /* Beam */
-    putbits(b,&p, 0, 16);                                   /* Pos ref Starboard */
-    putbits(b,&p, 0, 16);                                   /* Pos ref Bow */
-    putbits(b,&p, 0, 32);                                   /* Mothership User ID */
-    putbits(b,&p, 0x3, 2);                                  /* Reserved */
-    putbits(b,&p, 0x3, 2);                                  /* Spare */
-    putbits(b,&p, 0, 4);                                    /* GNSS type */
-    putbits(b,&p, 1, 5);                                    /* Transceiver (Channel B) */
-    putbits(b,&p, 0x7, 3);                                  /* Reserved */
-    putbits(b,&p, 0xff, 8);                                 /* Sequence ID */
-    emit_frame(6, src, 129810, b, 35);
-}
-
 static void a_mob(void)            /* 127233 MOB Notification (fast-packet) */
 {
     if (g_mob.mode != MOB_BUTTON)
@@ -1570,24 +1509,13 @@ static void a_mob_ais(double t)    /* balise AIS-MOB en trames N2K */
     a_ais_static_a(AIS_SRC, MOB_MMSI, "MOB SIM");
 }
 
-static void a_ais(double t)
-{
-    double dl = 0.0010 * sin(t / 30.0);
-    a_ais_class_b(AIS_SRC, 227000002, 47.512 + dl, -3.020, 120.0, 3.0, 120.0);
-    a_ais_class_b(DH_SRC,  227000002, 47.512 + dl, -3.020, 120.0, 3.0, 120.0);
-    a_ais_class_b(AIS_SRC, 227000001, 47.505 + dl, -3.010,  90.0, 4.0,  90.0);
-    a_ais_class_a(DH_SRC,  227000003, 47.490 + dl, -2.995, 200.0, 6.0, 200.0, 0, 1);
-    a_ais_static_a(AIS_SRC, 227000002, "SIM CLASSB");
-    a_ais_static_b(AIS_SRC, 227000002);
-}
-
 /* Ordonnancement des trames binaires, partagé par le mode --actisense et par
  * --actisense-out (JSON + trames en parallèle). id → émetteur, iv = période ms. */
 static struct { int id; double iv, next; } ACT_SCHED[] = {
     {0,250,0},{1,250,0},{2,200,0},{3,500,0},{4,200,0},
     {5,250,0},{6,500,0},{7,500,0},{8,2000,0},{9,2000,0},{10,1000,0},
     {11,2000,0},{12,200,0},{13,1000,0},{14,5000,0},{15,2000,0},
-    {16,2000,0},{17,3000,0},{18,1000,0},{19,200,0},{20,1000,0},{21,3000,0},
+    {16,2000,0},{18,1000,0},{19,200,0},{20,1000,0},{21,3000,0},
 };
 
 /* Émet les trames dues à l'instant el (ms depuis le départ). */
@@ -1614,7 +1542,6 @@ static void act_tick(double el, double t, int once, int no_ais)
             case 14: a_gsv(t); break;
             case 15: a_dops(); break;
             case 16: a_log(t); break;
-            case 17: if (!no_ais) a_ais(t); break;
             case 18: a_setdrift(); break;
             case 19: a_sixdof(t); break;
             case 20: a_mob(); break;
@@ -1689,7 +1616,6 @@ static sched_t SCHED[] = {
     { e_temp,         2000, 0, 0, "130316 → MTW/MDA" },
     { e_press,        2000, 0, 0, "130314 → MDA" },
     { e_depth,         500, 0, 0, "128267 → DPT" },
-    { e_ais,          3000, 0, 1, "AIS 129039/794/809" },
     { e_mob,          1000, 0, 0, "127233 → MOB (si déclaré)" },
     { e_mob_ais,      3000, 0, 1, "balise AIS-MOB (si déclaré)" },
 };

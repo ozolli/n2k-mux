@@ -84,7 +84,7 @@ que sa date change. SIX ENTRÉES, celles que vit l'équipage :
 
 ```
 enabled = 1     ; 0 = le simulateur n'émet RIEN (chaîne debout, flux mort)
-hdg     = 45    ; cap vrai, degrés           (auto = sinusoïde)
+hdg     = 45    ; cap vrai, degrés           (auto = pilote au vent)
 stw     = 6.0   ; vitesse SURFACE, NŒUDS
 set     = 120   ; direction du courant (VERS laquelle il porte), degrés
 drift   = 1.0   ; vitesse du courant, NŒUDS
@@ -95,7 +95,18 @@ tws     = 20    ; vitesse du vent VRAI, NŒUDS
 TWA, AWA et AWS ne sont PAS des entrées (une clé twa/awa/aws est ignorée) : ce
 sont des valeurs CALCULÉES à partir des six ci-dessus.
 
-**« auto » repart de la dernière valeur réglée** : `twd = auto 300` fait varier
+**Cap en « auto » = PILOTE AU VENT** (2026-11-23, à la demande ; remplace le
+virage en S ±55°/70 s) : le bateau TIENT le TWA (TWD − cap) qu'il avait à la
+bascule, référence = dernier cap réglé, sinon le centre « hdg = auto N », sinon
+90° ; aucun saut. Le cap rejoint sa consigne TWD − TWA tenu à 3 °/s au plus
+(HDG_RATE_MAX) : un saut de vent de 40° se négocie en ~13 s, et la ROT publiée
+est ce virage. Le cap est donc calculé APRÈS le vent dans boat_update
+(heading_update). L'UI étiquette alors le cap « pilote au vent » et le TWA
+« tenu », et décocher « auto » (sur toute entrée) repart de la valeur COURANTE
+de l'état publié, plus du centre d'avant. Testé par `make test` (TWA tenu à 180°
+vent tournant, virage progressif sur saut de vent).
+
+**« auto » repart de la dernière valeur réglée** (autres entrées) : `twd = auto 300` fait varier
 le vent AUTOUR de 300°. Au passage manuel → auto, la sinusoïde est centrée sur la
 dernière valeur réglée et calée pour valoir exactement ce centre à l'instant de
 la bascule : aucun saut. L'interface écrit ce centre à côté du mot `auto`, pour
@@ -226,6 +237,25 @@ source N2K en basculant de la chaîne socketcan à la chaîne simulée. Les
 nord tirés de l'état, STW réglée ou polaire, 129291 ajouté) et vérifiés par
 décodage dans l'analyzer canboat. Le script ne crée PAS le fichier de pilotage :
 l'unité protège /etc en lecture seule (ProtectSystem=full).
+**AIS RÉEL relayé** (2026-11-18, à la demande — le refus du mélange du
+2026-09-14 ne vaut plus que pour le reste du bus) : si $CANIF existe,
+`candump | candump2analyzer` → (a) trames des PGN AIS seuls (liste = celle de
+config_pgn_is_ais, vérifiée par `make test`) écrites dans n2k.fifo à côté du
+simulateur → ydraw-bridge → 2700 (fast-packet NON réassemblé, trame par trame,
+qtVlm réassemble) ; (b) `analyzer -json -nv` → n2k-mux --ais-json À PART (registre
+propre : adresses réelles et simulées se télescoperaient) → n2kd.fifo. n2kd lit
+désormais un FIFO (`<>`, il garde un écrivain : pas d'EOF quand un écrivain
+redémarre) où écrivent les deux --ais-json, une ligne par write() (lignes <
+PIPE_BUF, pas de mélange). Pas d'ISO Request : identité inconnue = passe la
+dédup tant qu'elle est seule sur ce MMSI. Branche NON critique, hors PIDS,
+relancée toutes les 5 s (bus absent : simulateur seul). Le reste du bus est
+ignoré : la position du Veratron contredirait le bateau simulé. `REAL_AIS=0`
+pour couper. L'unité monte $CANIF (ExecStartPre non bloquant). Validé sur le
+banc : 85 MMSI réels + les 4 simulés en !AIVDM, DataHub (src 178) + simulés sur
+le 2700, AtoN décodées. **Départ du bateau simulé : 46°07'N 1°15'W**
+(SIM_LAT0/SIM_LON0), choisi pour avoir les cibles réelles à portée. Les
+3 cibles AIS factices (227000001-3, classe B + statiques 24B) ont été SUPPRIMÉES
+le même jour, à la demande : le simulateur n'émet plus d'AIS que la balise MOB.
 CONFIG D'ARBITRAGE PROPRE : la chaîne simulée tourne avec `SIMCONF`
 (`/etc/n2k-mux/n2k-sim.ini`, posé par `make install` s'il est absent, jamais
 écrasé), et NON avec la config de production. Celle-ci ne connaît que les
@@ -303,12 +333,11 @@ Couvre (single-frame) : 129025/129026/127250/127251/127257/130306/128259/128267/
 127245/130316/130314/**130311** (baromètre)/126992. Et en **fast-packet** (message
 complet émis par le simulateur, re-fragmenté en trames par `ydraw-bridge`) :
 **129029** (position GNSS complète), **129539** (DOP/mode de fix), **129540** (GSV
-satellites en vue), **128275** (Distance Log, 14 o.) et l'**AIS** : **129039**
-(Class B position), **129038** (Class A position), **129809** (static msg 24A nom),
-**129810** (static msg 24B type/dimensions). Les champs AIS sont bit-packés (ordre
-N2K LSB d'abord) via un packer dédié (`putbits`/`putstr_fix`). Les deux sources AIS
-(em-trak + DataHub) émettent la même cible 227000002 (dédup par MMSI côté
-consommateur). `--no-ais` coupe aussi l'AIS en mode `--actisense`. Les facteurs
+satellites en vue), **128275** (Distance Log, 14 o.) et l'**AIS** de la balise
+MOB : **129038** (Class A position), **129809** (static msg 24A nom). Les champs
+AIS sont bit-packés (ordre N2K LSB d'abord) via un packer dédié
+(`putbits`/`putstr_fix`). Plus de cibles AIS factices (supprimées le
+2026-11-18 : la chaîne simulée relaie l'AIS réel du bus). `--no-ais` coupe aussi l'AIS en mode `--actisense`. Les facteurs
 d'échelle et offsets de bits sont validés par aller-retour dans `analyzer -format
 YDWG02 -json` (chaîne complète) et `-format FAST -json`.
 

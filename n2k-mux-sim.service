@@ -40,6 +40,12 @@ Environment=N2KSIM=/usr/local/bin/n2k-sim
 Environment=N2KMUX=/usr/local/bin/n2k-mux
 Environment=N2KD=/usr/local/bin/n2kd
 Environment=KPLEX=/usr/bin/kplex
+# AIS RÉEL du bus relayé dans la chaîne simulée (cibles du DataHub du banc) :
+# REAL_AIS=0 dans /etc/default/n2k-mux pour un simulateur seul.
+Environment=REAL_AIS=1 CANIF=can0 CAN_BITRATE=250000
+Environment=CANDUMP=/usr/bin/candump
+Environment=CANDUMP2ANALYZER=/usr/local/bin/candump2analyzer
+Environment=ANALYZER=/usr/local/bin/analyzer
 EnvironmentFile=-/etc/default/n2k-mux
 
 # /run/n2k-mux : FIFO + sources.json/stats.json/busmap.json lus par l'UI web.
@@ -51,6 +57,9 @@ LogsDirectory=kplex
 
 # Garde-fou : tue tout n2kd résiduel (ports 2597-2602 sinon occupés).
 ExecStartPre=-/bin/sh -c 'pkill -f "[n]2kd" 2>/dev/null || true'
+# Bus réel monté pour l'AIS relayé, comme le fait n2k-mux-can (déjà monté :
+# la commande échoue sans dommage). Jamais bloquant.
+ExecStartPre=-/bin/sh -c 'ip link set "$CANIF" up type can bitrate "$CAN_BITRATE" 2>/dev/null; true'
 ExecStart=/usr/local/bin/n2k-mux-sim-run
 
 Restart=always

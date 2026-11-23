@@ -201,7 +201,7 @@ static const char PAGE[] =
 "sim_lat:'Latitude',sim_lon:'Longitude',\n"
 "sim_auto:'auto',sim_saved:'Simulateur mis à jour.',sim_na:'Pilotage indisponible (chemin --sim-control accessible ?).',\n"
 "sim_boat:'Bateau',sim_cur:'Courant',sim_wind:'Vent vrai',\n"
-"sim_set_lbl:'réglé',sim_calc:'déduit',sim_nostate:'État déduit indisponible : le simulateur ne tourne pas, ou --state n’est pas publié.',\n"
+"sim_set_lbl:'réglé',sim_calc:'déduit',sim_wpilot_lbl:'pilote au vent',sim_held_lbl:'tenu',sim_nostate:'État déduit indisponible : le simulateur ne tourne pas, ou --state n’est pas publié.',\n"
 "sim_derived_t:'Valeurs déduites',\n"
 "sim_derived:'Six entrées et tout en découle : route et vitesse fond = vecteur surface plus vecteur courant ; angle du vent vrai = TWD moins le cap ; vent apparent = vent vrai moins le vecteur bateau. Giration = dérivée du cap, nulle si le cap est imposé.',\n"
 "sim_nostart:'La bascule ne fait que rendre le simulateur muet : aucune commande de démarrage n’est configurée (--sim-start).',\n"
@@ -257,7 +257,7 @@ static const char PAGE[] =
 "sim_lat:'Latitude',sim_lon:'Longitude',\n"
 "sim_auto:'auto',sim_saved:'Simulator updated.',sim_na:'Control unavailable (is --sim-control writable?).',\n"
 "sim_boat:'Boat',sim_cur:'Current',sim_wind:'True wind',\n"
-"sim_set_lbl:'set',sim_calc:'derived',sim_nostate:'Derived state unavailable: the simulator is not running, or --state is not published.',\n"
+"sim_set_lbl:'set',sim_calc:'derived',sim_wpilot_lbl:'wind pilot',sim_held_lbl:'held',sim_nostate:'Derived state unavailable: the simulator is not running, or --state is not published.',\n"
 "sim_derived_t:'Derived values',\n"
 "sim_derived:'Six inputs, everything else follows: course and speed over ground = water vector plus current vector; true wind angle = TWD minus heading; apparent wind = true wind minus boat vector. Rate of turn = heading derivative, zero when the heading is forced.',\n"
 "sim_nostart:'The toggle only silences the simulator: no start command is configured (--sim-start).',\n"
@@ -541,7 +541,11 @@ static const char PAGE[] =
 " for(const k in SIMF){const r=$('#sr_'+k),nb=$('#sn_'+k),au=$('#sa_'+k);\n"
 "  r.oninput=()=>{nb.value=r.value;pushSim();};\n"
 "  nb.oninput=()=>{r.value=nb.value;pushSim();};\n"
-"  au.onchange=()=>{r.disabled=nb.disabled=au.checked;simLock();pushSim();};}\n"
+"  // Décocher « auto » repart de la valeur COURANTE (état publié), pas du centre\n"
+"  // d'avant : en pilote au vent, le cap a pu tourner de 40° depuis.\n"
+"  au.onchange=()=>{const st=(SIM&&SIM.state)||{};\n"
+"   if(!au.checked&&typeof st[k]==='number'){r.value=nb.value=Math.round(st[k]*10)/10;}\n"
+"   r.disabled=nb.disabled=au.checked;simLock();pushSim();};}\n"
 " for(const k in SIMR){const r=$('#sr_'+k),nb=$('#sn_'+k);\n"
 "  r.oninput=()=>{nb.value=r.value;pushSim();};\n"
 "  nb.oninput=()=>{r.value=nb.value;pushSim();};}\n"
@@ -580,8 +584,11 @@ static const char PAGE[] =
 "  if((k==='twd_base'||k==='tws_base')&&!st.wind_random)continue;\n"
 "  // Étiquette : « polaire » pour la STW calculée, « aléatoire » pour le vent\n"
 "  // qui varie, « réglé » pour une entrée fixée, sinon « déduit ».\n"
-"  let lbl='sim_calc',cls='bok';\n"
+"  let lbl='sim_calc',cls='bok';const ha=$('#sa_hdg'),hdgAuto=ha?ha.checked:SIM.hdg===null;\n"
 "  if(k==='stw'&&st.stw_polar){lbl='sim_polar_lbl';}\n"
+"  // Cap en auto = pilote au vent : le cap suit le vent, le TWA est tenu.\n"
+"  else if(k==='hdg'&&hdgAuto){lbl='sim_wpilot_lbl';cls='blo';}\n"
+"  else if(k==='twa'&&hdgAuto){lbl='sim_held_lbl';cls='bnu';}\n"
 "  else if((k==='twd'||k==='tws')&&st.wind_random){lbl='sim_rand_lbl';cls='blo';}\n"
 "  else if(k==='twd_base'||k==='tws_base'){const b=k.slice(0,3);if(SIM[b]!==null&&SIM[b]!==undefined){lbl='sim_set_lbl';cls='bnu';}}\n"
 "  else if(SIMF[k]!==undefined&&SIM[k]!==null&&SIM[k]!==undefined){lbl='sim_set_lbl';cls='bnu';}\n"
@@ -1173,7 +1180,7 @@ static void handle_sim_post(int fd, const char *body)
     size_t n = 0;
     int w = snprintf(text, sizeof text,
                      "# n2k-sim : pilotage écrit par l'interface web\n"
-                     "# vitesses en nœuds, caps en degrés, « auto » = sinusoïde\n"
+                     "# vitesses en nœuds, caps en degrés, « auto » = variation auto (cap : pilote au vent)\n"
                      "enabled = %d\n", file_enabled);
     if (w < 0) { send_text(fd, 500, "Error", "application/json", "{}"); return; }
     n += (size_t)w;

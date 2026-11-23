@@ -271,7 +271,7 @@ PYMOB
             2>/dev/null | grep '"User ID":{"value":"972000001"' | grep '"pgn":129038' > "$MD/fix.json"
   if head -1 "$MD/fix.json" | grep -q '"Time Stamp":{"value":63' &&
      tail -1 "$MD/fix.json" | grep -q '"Time Stamp":{"value":5}' &&
-     tail -1 "$MD/fix.json" | grep -q '"Latitude":47.5'; then
+     tail -1 "$MD/fix.json" | grep -q '"Latitude":46.116667'; then
     ok "--mob-fix : sans point puis avec, position du déclenchement"
   else ko "--mob-fix : les deux phases ne sortent pas comme attendu"; fi
   if grep -q '^mob_fix = 1' "$MD/f.state"; then ok "état : point GNSS de la balise publié"
@@ -300,6 +300,51 @@ PYMOB
     say "  (analyzer canboat absent : aller-retour N2K non vérifié)"
   fi
   rm -rf "$MD"
+fi
+
+# ---- 3 quinquies. Chaîne simulée : départ et AIS réel relayé ---------------
+say "== chaîne simulée : départ, AIS réel =="
+if [ -x ./n2k-sim ]; then
+  # Départ 46°07'N 1°15'W (SIM_LAT0/SIM_LON0).
+  if ./n2k-sim --once 2>/dev/null | grep '"pgn":129025' \
+     | grep -q '"Latitude":46.1166667,"Longitude":-1.2500000'; then
+    ok "bateau simulé au départ en 46°07'N 1°15'W"
+  else ko "point de départ du bateau simulé inattendu"; fi
+fi
+if bash -n n2k-mux-sim-run; then ok "n2k-mux-sim-run : syntaxe"
+else ko "n2k-mux-sim-run : erreur de syntaxe"; fi
+# La branche AIS réelle filtre les trames brutes par PGN (côté 2700) : sa liste
+# doit être EXACTEMENT celle de config_pgn_is_ais, sinon un PGN AIS passerait
+# en 0183 et pas en N2K (ou l'inverse).
+a=$(sed -n "s/^AISRE=',(\(.*\)),'$/\1/p" n2k-mux-sim-run | tr '|' '\n' | sort -n | tr '\n' ' ')
+b=$(sed -n '/^bool config_pgn_is_ais/,/^}/p' src/config.c | grep -o '1[0-9]\{5\}' | sort -n | tr '\n' ' ')
+if [ -n "$a" ] && [ "$a" = "$b" ]; then ok "AIS réel : PGN filtrés = liste AIS de config.c"
+else ko "AIS réel : liste de PGN divergente (script : $a / config.c : $b)"; fi
+
+# ---- 3 sexies. Cap en « auto » = pilote au vent ----------------------------
+say "== cap auto : pilote au vent =="
+if [ -x ./n2k-sim ]; then
+  PD=$(mktemp -d)
+  # Vent qui tourne tout seul (twd auto) : le cap le suit, le TWA reste à 180°.
+  printf 'enabled = 1\nhdg = auto 45\nstw = 6\nset = 0\ndrift = 0\ntwd = auto 225\ntws = 15\n' > "$PD/a.ctl"
+  ./n2k-sim --duration 4 --control "$PD/a.ctl" --state "$PD/a.state" >/dev/null 2>&1
+  twa=$(sed -n 's/^twa = //p' "$PD/a.state"); hdg=$(sed -n 's/^hdg = //p' "$PD/a.state")
+  if [ "$twa" = "180.0" ] && [ "$hdg" != "45.0" ]; then
+    ok "TWA tenu à 180° pendant que le vent tourne (cap $hdg)"
+  else ko "pilote au vent : TWA $twa, cap $hdg"; fi
+  # Saut de vent de 40° : le pilote vire à 3 °/s au plus, pas d'un coup.
+  printf 'enabled = 1\nhdg = auto 0\nstw = 6\nset = 0\ndrift = 0\ntwd = 60\ntws = 15\n' > "$PD/b.ctl"
+  ./n2k-sim --duration 4 --control "$PD/b.ctl" --state "$PD/b.state" >/dev/null 2>&1 &
+  SP=$!
+  sleep 1.5
+  printf 'enabled = 1\nhdg = auto 0\nstw = 6\nset = 0\ndrift = 0\ntwd = 100\ntws = 15\n' > "$PD/b.ctl"
+  sleep 1.5
+  h=$(sed -n 's/^hdg = //p' "$PD/b.state")
+  wait "$SP" 2>/dev/null
+  if awk -v h="$h" 'BEGIN{exit !(h > 0.5 && h < 6.5)}'; then
+    ok "saut de vent : le pilote vire progressivement (cap $h après ~1,5 s)"
+  else ko "saut de vent : cap $h (attendu entre 0,5 et 6,5)"; fi
+  rm -rf "$PD"
 fi
 
 # ---- 4. simulateur piloté (fichier de contrôle) ---------------------------
@@ -585,7 +630,7 @@ mob = 1
   case "$got" in *'"mob":1'*) ok "MOB : scénario republié par l'API" ;;
     *) ko "MOB : scénario absent de l'API" ;; esac
   # Une position à deux décimales ne vaut rien : 6 décimales exigées.
-  case "$got" in *'"mob_lat":47.5000'*) ok "MOB : position au millionième de degré" ;;
+  case "$got" in *'"mob_lat":46.116667'*) ok "MOB : position au millionième de degré" ;;
     *) ko "MOB : position imprécise dans l'API" ;; esac
   # Balise AIS : l'API doit dire que le point GNSS n'est pas encore accroché,
   # sinon l'interface affiche une position que la balise n'émet pas.

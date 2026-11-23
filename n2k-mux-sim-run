@@ -8,7 +8,12 @@
 #   n2k-sim --control $SIMCTL --state $RUN/sim.state --actisense-out n2k.fifo
 #     ├→ n2k.fifo → ydraw-bridge (N2K YDRAW → TCP 2700, qtVlm en N2K)  [si installé]
 #     └→ tee ais.fifo ─┬→ n2k-mux conf (instruments) → out0183.fifo → kplex (10110)
-#                      └→ n2k-mux --ais-json conf → n2kd (AIS → 2599)
+#                      └→ n2k-mux --ais-json conf ─→ n2kd.fifo → n2kd (AIS → 2599)
+#
+#   AIS RÉEL du bus (DataHub du banc), si $CANIF existe — cf. plus bas :
+#   candump $CANIF | candump2analyzer ─┬→ PGN AIS seuls → n2k.fifo (port 2700)
+#                                      └→ analyzer -json -nv
+#                                           → n2k-mux --ais-json → n2kd.fifo
 #
 # Les deux sorties, JSON pour le 0183 et trames N2K pour le port 2700, viennent
 # du MÊME processus simulateur : un seul état bateau, donc les mêmes valeurs des
@@ -19,6 +24,8 @@
 #
 # Variables (Environment / EnvironmentFile du service) :
 #   SIMCONF KPLEX_CONF SIMCTL N2KSIM N2KMUX N2KD KPLEX
+#   REAL_AIS (1 = relaie l'AIS du bus réel, défaut ; 0 = simulateur seul)
+#   CANIF CANDUMP CANDUMP2ANALYZER ANALYZER (branche AIS réelle)
 #
 # SIMCONF, et NON CONF : la configuration de production ne connaît que les
 # appareils réels du bord. Les appareils simulés (SCX20-SIM, MAD-SIM…) y étaient
@@ -40,8 +47,9 @@ SIMCTL="${SIMCTL:-/etc/n2k-mux/sim.ctl}"
 RUN="${RUNTIME_DIRECTORY:-/run/n2k-mux}"
 SIMSTATE="$RUN/sim.state"    # état DÉDUIT publié par le simulateur (UI web)
 AISFIFO="$RUN/ais.fifo"      # copie du flux simulé → branche AIS
+N2KDFIFO="$RUN/n2kd.fifo"    # AIS filtré (simulé + réel) → n2kd
 OUTFIFO="$RUN/out0183.fifo"  # 0183 du n2k-mux principal → kplex
-mkfifo -m 0600 "$AISFIFO" "$OUTFIFO" 2>/dev/null || true
+mkfifo -m 0600 "$AISFIFO" "$OUTFIFO" "$N2KDFIFO" 2>/dev/null || true
 
 # Pas de création du fichier de pilotage ici : l'unité protège /etc en lecture
 # seule (ProtectSystem=full). Absent, le simulateur tourne en automatique ;
@@ -65,13 +73,59 @@ if [ -x "$YDRAW" ]; then
   ACT_OPT=(--actisense-out "$N2KFIFO")
 fi
 
-# Branche AIS : flux dupliqué → dédup MMSI → n2kd (VDM sur TCP 2599).
-"$N2KMUX" --ais-json "$SIMCONF" < "$AISFIFO" | "$N2KD" &
+# Branche AIS : flux dupliqué → dédup MMSI → n2kd (VDM sur TCP 2599). n2kd lit
+# un FIFO et non un pipe : l'AIS RÉEL y écrit aussi (cf. ci-dessous). Chaque
+# n2k-mux --ais-json écrit UNE ligne par write() (fflush après chaque ligne,
+# lignes < PIPE_BUF) : les lignes des deux écrivains ne se mélangent pas.
+# n2kd ouvert en lecture-écriture (<>) : il garde un écrivain à lui, donc pas
+# d'EOF quand un des deux autres redémarre.
+"$N2KD" <> "$N2KDFIFO" &
+PIDS+=($!)
+"$N2KMUX" --ais-json "$SIMCONF" < "$AISFIFO" > "$N2KDFIFO" &
 PIDS+=($!)
 
 # kplex lit le 0183 du n2k-mux principal via OUTFIFO (jobs distincts, PID suivis).
 "$KPLEX" -f "$KPLEX_CONF" < "$OUTFIFO" &
 PIDS+=($!)
+
+# AIS RÉEL : les cibles du DataHub du banc (et de tout émetteur AIS du bus)
+# rejoignent la chaîne simulée, en 0183 (via n2kd) ET en N2K sur le 2700. SEUL
+# l'AIS passe : le bus réel porte aussi la position du Veratron, qui
+# contredirait le bateau simulé. Instance --ais-json PROPRE, et non le flux
+# simulé : les adresses réelles (ex. DataHub en 178) et simulées (2, 4, 30,
+# 31…) se télescoperaient dans un registre commun. Sans ISO Request : une
+# source d'identité inconnue passe quand même la dédup tant qu'elle est seule
+# à émettre ce MMSI.
+# Côté 2700, les trames brutes (fast-packet NON réassemblé, 8 octets chacune)
+# vont à ydraw-bridge, qui les sert telles quelles ; qtVlm réassemble.
+# NON critique : hors de PIDS, relancée en boucle (bus absent ou débranché :
+# le simulateur continue seul).
+REAL_AIS="${REAL_AIS:-1}"
+CANIF="${CANIF:-can0}"
+CANDUMP="${CANDUMP:-/usr/bin/candump}"
+CANDUMP2ANALYZER="${CANDUMP2ANALYZER:-/usr/local/bin/candump2analyzer}"
+ANALYZER="${ANALYZER:-/usr/local/bin/analyzer}"
+AISRE=',(129038|129039|129040|129041|129793|129794|129795|129796|129797|129798|129801|129802|129809|129810),'
+if [ "$REAL_AIS" = "1" ] && [ -x "$CANDUMP" ] && [ -x "$CANDUMP2ANALYZER" ] \
+   && [ -x "$ANALYZER" ]; then
+  (
+    while :; do
+      if ip link show "$CANIF" >/dev/null 2>&1; then
+        if [ -x "$YDRAW" ]; then
+          "$CANDUMP" "$CANIF" | "$CANDUMP2ANALYZER" \
+            | tee >(grep --line-buffered -E "$AISRE" > "$N2KFIFO") \
+            | "$ANALYZER" -json -nv 2>/dev/null \
+            | "$N2KMUX" --ais-json "$SIMCONF" > "$N2KDFIFO"
+        else
+          "$CANDUMP" "$CANIF" | "$CANDUMP2ANALYZER" \
+            | "$ANALYZER" -json -nv 2>/dev/null \
+            | "$N2KMUX" --ais-json "$SIMCONF" > "$N2KDFIFO"
+        fi
+      fi
+      sleep 5
+    done
+  ) &
+fi
 
 # Branche principale. tee --output-error=exit : si une sortie casse (ais.fifo ou
 # n2k-mux principal), le tee MEURT au lieu de masquer la panne (cf. n2k-mux-run).

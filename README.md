@@ -387,7 +387,8 @@ Raw bus sniff (harmless): `candump can0` (`can-utils` package).
 ## 7. Test bench without hardware
 
 The `n2k-sim` simulator produces a coherent N2K stream (a boat moving, current,
-wind, AIS targets) for **every PGN n2k-mux understands**, with no bus or adapter.
+wind) for **every PGN n2k-mux understands**, with no bus or adapter. It has no
+AIS targets of its own (only the MOB beacon): those come from the real bus.
 Its companion config `n2k-sim.ini` carries the simulated identities, so
 arbitration resolves right away.
 
@@ -412,7 +413,12 @@ the web UI does exactly the same, and shows which chain is really running.
 **At boot, the real chain always starts** (`n2k-mux-sim` is never enabled).
 
 The simulated chain arbitrates with its own `/etc/n2k-mux/n2k-sim.ini` (installed
-if absent, never overwritten). The real bus is **not** read in simulator mode.
+if absent, never overwritten). From the real bus it takes **only the AIS**
+(on the bench: the DataHub's targets), relayed both as 0183 through n2kd and as
+N2K frames on 2700; the rest of the bus — the real GPS position above all — is
+ignored, it would contradict the simulated boat. The simulated boat starts at
+**46°07'N 1°15'W**. `REAL_AIS=0` in `/etc/default/n2k-mux`
+gives a simulator-only chain.
 
 ### 7.2 Simulator tab
 
@@ -422,6 +428,9 @@ Six **inputs**, as the crew experiences them: true heading (**HDG**), speed
 through water (**STW**), current direction and speed (**set**, **drift**), true
 wind direction and speed (**TWD**, **TWS**). Each has a slider, a number field and
 an **auto** box (slow variation around the last value set, without a jump).
+**Heading is the exception: auto is a wind pilot.** The boat holds the TWA it had
+when you ticked the box and its heading follows the wind, turning at 3°/s at
+most. Unticking resumes from the current heading.
 
 Everything else is **derived** and shown in the *Derived values* table: course
 and speed over ground (COG, SOG = water vector + current), **TWA** = TWD − HDG,
@@ -464,7 +473,7 @@ The control file is plain `key = value`, re-read as soon as it changes — the w
 writes exactly this:
 
 ```ini
-hdg = 45          ; true heading, degrees   (auto = slow variation)
+hdg = 45          ; true heading, degrees   (auto = holds the TWA)
 stw = 6.0         ; speed through water, knots
 set = 120         ; current direction (towards), degrees
 drift = 1.0       ; current speed, knots

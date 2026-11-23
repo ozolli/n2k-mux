@@ -391,8 +391,8 @@ Sniff brut du bus (sans rien casser) : `candump can0` (paquet `can-utils`).
 ## 7. Banc de test sans matériel
 
 Le simulateur `n2k-sim` produit un flux N2K cohérent (bateau qui avance, courant,
-vent, cibles AIS) pour **tous les PGN que n2k-mux comprend**, sans bus ni
-adaptateur. Sa config compagnon `n2k-sim.ini` porte les identités simulées :
+vent) pour **tous les PGN que n2k-mux comprend**, sans bus ni adaptateur. Il n'a
+pas de cibles AIS à lui (seulement la balise MOB) : elles viennent du bus réel. Sa config compagnon `n2k-sim.ini` porte les identités simulées :
 l'arbitrage est résolu d'emblée.
 
 ### 7.1 Chaîne simulée et bascule
@@ -417,7 +417,12 @@ montre quelle chaîne tourne vraiment. **Au démarrage de la machine, c'est touj
 la chaîne réelle** (`n2k-mux-sim` n'est jamais activée).
 
 La chaîne simulée arbitre avec son propre `/etc/n2k-mux/n2k-sim.ini` (installé
-s'il est absent, jamais écrasé). Le bus réel n'est **pas** lu en mode simulateur.
+s'il est absent, jamais écrasé). Du bus réel, elle ne prend **que l'AIS** (sur
+le banc : les cibles du DataHub), relayé en 0183 par n2kd et en trames N2K sur
+le 2700 ; le reste du bus — la position GPS réelle surtout — est ignoré, il
+contredirait le bateau simulé. Le bateau simulé part de **46°07'N 1°15'W**.
+`REAL_AIS=0` dans `/etc/default/n2k-mux` donne un
+simulateur seul.
 
 ### 7.2 Onglet Simulateur
 
@@ -427,6 +432,9 @@ Six **entrées**, celles que vit l'équipage : cap vrai (**HDG**), vitesse surfa
 (**STW**), direction et vitesse du courant (**set**, **drift**), direction et
 force du vent vrai (**TWD**, **TWS**). Chacune a un curseur, un champ numérique et
 une case **auto** (variation lente autour de la dernière valeur réglée, sans saut).
+**Sauf le cap : en auto, c'est un pilote au vent.** Le bateau tient le TWA qu'il
+avait au moment où vous cochez, et son cap suit le vent, en virant à 3°/s au
+plus. Décocher repart du cap courant.
 
 Tout le reste est **déduit** et affiché dans le tableau *Valeurs déduites* : route
 et vitesse fond (COG, SOG = vecteur surface + courant), **TWA** = TWD − HDG, vent
@@ -471,7 +479,7 @@ Le fichier de pilotage est un simple `clé = valeur`, relu dès qu'il change —
 l'interface web écrit exactement ceci :
 
 ```ini
-hdg = 45          ; cap vrai, degrés   (auto = variation lente)
+hdg = 45          ; cap vrai, degrés   (auto = TWA tenu)
 stw = 6.0         ; vitesse surface, nœuds
 set = 120         ; direction du courant (vers laquelle il porte), degrés
 drift = 1.0       ; vitesse du courant, nœuds
