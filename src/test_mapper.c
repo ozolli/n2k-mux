@@ -54,7 +54,7 @@ static unsigned char xsum(const char *s)
 static void chk(const char *what, const map_out_t *o, int idx, const char *prefix)
 {
     if (idx >= o->n) { fprintf(stderr, "FAIL %s : phrase %d absente (n=%d)\n", what, idx, o->n); failures++; return; }
-    const char *s = o->s[idx];
+    const char *s = o->s[idx].buf;
     if (strncmp(s, prefix, strlen(prefix)) != 0) {
         fprintf(stderr, "FAIL %s :\n  préfixe attendu : %s\n  obtenu          : %s", what, prefix, s);
         failures++;

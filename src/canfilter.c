@@ -214,7 +214,7 @@ int main(int argc, char **argv)
         /* Même trame arbitrée, servie en YDRAW/TCP (qtVlm réseau). Chaque trame
          * CAN devient une ligne YDRAW ; qtVlm réassemble le fast-packet. */
         if (have_net) {
-            netout_accept(&no);
+            netout_accept_tick(&no);
             char yd[YDRAW_MAX_LEN];
             int m = ydraw_format(yd, sizeof yd, f.can_id & CAN_EFF_MASK,
                                  f.data, f.can_dlc, ydraw_tod_ms_now());

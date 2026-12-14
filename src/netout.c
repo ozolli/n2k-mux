@@ -11,6 +11,7 @@
 #include <errno.h>
 #include <poll.h>
 #include <unistd.h>
+#include <time.h>
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -94,6 +95,18 @@ int netout_accept(netout_t *s)
         added++;
     }
     return added;
+}
+
+int netout_accept_tick(netout_t *s)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    unsigned long long now = (unsigned long long)ts.tv_sec * 1000u
+                           + (unsigned long long)ts.tv_nsec / 1000000u;
+    if (now < s->next_accept_ms)
+        return 0;
+    s->next_accept_ms = now + NETOUT_ACCEPT_MS;
+    return netout_accept(s);
 }
 
 /* Envoi COMPLET d'un message à un client, ou échec. Retourne 1 si tout est

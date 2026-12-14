@@ -106,7 +106,7 @@ int main(int argc, char **argv)
     unsigned long n_in = 0, n_frames = 0;
     int seq = 0;                         /* compteur de séquence fast-packet (0..7) */
     while (fgets(line, sizeof line, stdin)) {
-        netout_accept(&no);
+        netout_accept_tick(&no);
         int prio, pgn, src, dst, len;
         uint8_t data[N2K_MAX_DATA];
         if (!parse_actisense(line, &prio, &pgn, &src, &dst, data, &len))

@@ -33,6 +33,7 @@ typedef struct {
     int clients[NETOUT_MAX_CLIENTS];    /* fds des clients connectés */
     int n_clients;
     int port;                           /* port effectif (utile si ouvert sur 0) */
+    unsigned long long next_accept_ms;  /* prochaine tentative (netout_accept_tick) */
 } netout_t;
 
 /* Ouvre l'écoute TCP sur `port` (0 = port éphémère choisi par l'OS), toutes
@@ -43,6 +44,13 @@ int netout_open(netout_t *s, int port);
 /* Accepte les connexions en attente (non bloquant). À appeler périodiquement.
  * Retourne le nombre de clients acceptés lors de cet appel. */
 int netout_accept(netout_t *s);
+
+/* netout_accept au plus toutes les NETOUT_ACCEPT_MS, pour les boucles appelées
+ * à CHAQUE trame (n2k-filter, ydraw-bridge) : un accept() par trame, presque
+ * toujours vain, coûtait un appel système par trame. Un nouveau client attend
+ * au plus NETOUT_ACCEPT_MS. */
+#define NETOUT_ACCEPT_MS 200
+int netout_accept_tick(netout_t *s);
 
 /* Diffuse `len` octets à tous les clients. Les clients en erreur (déconnexion)
  * sont retirés. Retourne le nombre de clients à qui l'envoi a (au moins

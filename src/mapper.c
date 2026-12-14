@@ -77,16 +77,12 @@ static bool parse_time(const char *s, int *h, int *mi, double *se)
     return s && sscanf(s, "%d:%d:%lf", h, mi, se) == 3;
 }
 
-/* Ajoute une phrase (si non NULL) à la sortie. */
+/* Valide la phrase écrite dans la case suivante (SLOT) : NULL = rien produit. */
+#define SLOT (&out->s[out->n])
 static void emit(map_out_t *o, const char *sentence)
 {
-    if (sentence && o->n < MAP_MAX_SENT) {
-        size_t i = 0;
-        for (; sentence[i] && i + 1 < NMEA_MAX_LEN; i++)
-            o->s[o->n][i] = sentence[i];
-        o->s[o->n][i] = '\0';
+    if (sentence && o->n < MAP_MAX_SENT)
         o->n++;
-    }
 }
 
 void mapper_init(mapper_t *mp, const char *talker)
@@ -258,13 +254,12 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
     if (!d || d->result != ARB_ACCEPT)
         return 0;
 
-    nmea_t s;
     const char *tk = mp->talker;
 
     switch (m->pgn) {
 
     case 129025:  /* Position, Rapid Update → GLL (sans heure) */
-        emit(out, nmea_gll(&s, tk, getf(m, "Latitude"), getf(m, "Longitude"), -1, 0, 0));
+        emit(out, nmea_gll(SLOT, tk, getf(m, "Latitude"), getf(m, "Longitude"), -1, 0, 0));
         break;
 
     case 129026: { /* COG & SOG → VTG (+ état pour la RMC) */
@@ -281,7 +276,7 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
             mp->rmc_sog_t    = now_ms;
             mp->rmc_sog_seen = true;
         }
-        emit(out, nmea_vtg(&s, tk, cog_t, cog_m, kn));
+        emit(out, nmea_vtg(SLOT, tk, cog_t, cog_m, kn));
         break;
     }
 
@@ -289,7 +284,7 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
         int y, mo, dd, h, mi; double se;
         if (parse_date(gets(m, "Date"), &y, &mo, &dd) &&
             parse_time(gets(m, "Time"), &h, &mi, &se))
-            emit(out, nmea_zda(&s, tk, h, mi, se, dd, mo, y));
+            emit(out, nmea_zda(SLOT, tk, h, mi, se, dd, mo, y));
         break;
     }
 
@@ -298,7 +293,7 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
         int quality = gga_quality(gets(m, "Method"));
         if (!parse_time(gets(m, "Time"), &h, &mi, &se))
             break;
-        emit(out, nmea_gga(&s, tk, h, mi, se,
+        emit(out, nmea_gga(SLOT, tk, h, mi, se,
                            getf(m, "Latitude"), getf(m, "Longitude"),
                            quality, geti(m, "Number of SVs", 0),
                            getf(m, "HDOP"), getf(m, "Altitude"),
@@ -314,8 +309,7 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
                              now_ms - mp->rmc_sog_t <= MAP_RMC_FRESH_MS;
             bool fresh_var = mp->rmc_var_seen &&
                              now_ms - mp->rmc_var_t <= MAP_RMC_FRESH_MS;
-            nmea_t sr;
-            emit(out, nmea_rmc(&sr, tk, h, mi, se, quality != 0,
+            emit(out, nmea_rmc(SLOT, tk, h, mi, se, quality != 0,
                                getf(m, "Latitude"), getf(m, "Longitude"),
                                fresh_sog ? mp->rmc_sog_kn : NAN,
                                fresh_sog ? mp->rmc_cog_true : NAN,
@@ -334,7 +328,7 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
         double h = getf(m, "HDOP"), v = getf(m, "VDOP");
         /* 129539 ne porte pas le PDOP : relation PDOP² = HDOP² + VDOP². */
         double p = (isnan(h) || isnan(v)) ? NAN : sqrt(h * h + v * v);
-        emit(out, nmea_gsa(&s, tk, mode, fix, p, h, v));
+        emit(out, nmea_gsa(SLOT, tk, mode, fix, p, h, v));
         break;
     }
 
@@ -361,8 +355,7 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
                 az[k]  = jsonl_list_get_num(m, idx, "Azimuth",   &v) ? v : NAN;
                 sn[k]  = jsonl_list_get_num(m, idx, "SNR",       &v) ? v : NAN;
             }
-            nmea_t sg;
-            emit(out, nmea_gsv(&sg, tk, total, page + 1, in_view, prn, el, az, sn, k));
+            emit(out, nmea_gsv(SLOT, tk, total, page + 1, in_view, prn, el, az, sn, k));
         }
         break;
     }
@@ -377,11 +370,10 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
             mp->rmc_var_seen  = true;
         }
         if (has_word(ref, "True")) {
-            emit(out, nmea_hdt(&s, tk, head));
+            emit(out, nmea_hdt(SLOT, tk, head));
         } else { /* Magnetic (défaut) */
-            emit(out, nmea_hdg(&s, tk, head, getf(m, "Deviation"), getf(m, "Variation")));
-            nmea_t s2;
-            emit(out, nmea_hdm(&s2, tk, head));
+            emit(out, nmea_hdg(SLOT, tk, head, getf(m, "Deviation"), getf(m, "Variation")));
+            emit(out, nmea_hdm(SLOT, tk, head));
         }
         break;
     }
@@ -389,7 +381,7 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
     case 127251:  /* Rate of Turn → ROT (deg/s → deg/min) */
     {
         double r = getf(m, "Rate");
-        emit(out, nmea_rot(&s, tk, isnan(r) ? NAN : r * 60.0));
+        emit(out, nmea_rot(SLOT, tk, isnan(r) ? NAN : r * 60.0));
         break;
     }
 
@@ -401,14 +393,13 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
             break;
         double roll, pitch, yaw;
         sixdof_rates(m, &roll, &pitch, &yaw);
-        emit(out, nmea_rot(&s, tk, isnan(yaw) ? NAN : yaw * 60.0));   /* deg/min */
-        nmea_t sx;
-        emit(out, nmea_xdr_rates(&sx, tk, roll, pitch, yaw));
+        emit(out, nmea_rot(SLOT, tk, isnan(yaw) ? NAN : yaw * 60.0));   /* deg/min */
+        emit(out, nmea_xdr_rates(SLOT, tk, roll, pitch, yaw));
         break;
     }
 
     case 127257:  /* Attitude → XDR (pitch + roll) */
-        emit(out, nmea_xdr_attitude(&s, tk, getf(m, "Pitch"), getf(m, "Roll")));
+        emit(out, nmea_xdr_attitude(SLOT, tk, getf(m, "Pitch"), getf(m, "Roll")));
         break;
 
     case 130306: { /* Wind Data → MWV (angle relatif) ou MWD (direction) */
@@ -423,13 +414,13 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
          * les confondre faisait sortir une direction compas dans MWV(T) et un
          * angle d'étrave dans MWD. */
         if (has_word(ref, "ground referenced to North")) {
-            emit(out, nmea_mwd(&s, tk, wa, NMEA_NA, kn));
+            emit(out, nmea_mwd(SLOT, tk, wa, NMEA_NA, kn));
         } else if (has_word(ref, "Magnetic")) {
-            emit(out, nmea_mwd(&s, tk, NMEA_NA, wa, kn));
+            emit(out, nmea_mwd(SLOT, tk, NMEA_NA, wa, kn));
         } else if (has_word(ref, "True")) {   /* boat / water referenced */
-            emit(out, nmea_mwv(&s, tk, wa, 'T', kn, 'N'));
+            emit(out, nmea_mwv(SLOT, tk, wa, 'T', kn, 'N'));
         } else {                              /* Apparent (défaut) */
-            emit(out, nmea_mwv(&s, tk, wa, 'R', kn, 'N'));
+            emit(out, nmea_mwv(SLOT, tk, wa, 'R', kn, 'N'));
         }
         break;
     }
@@ -441,22 +432,22 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
         const char *ref = gets(m, "Set Reference");
         double dir_t = has_word(ref, "Magnetic") ? NAN : set;
         double dir_m = has_word(ref, "Magnetic") ? set : NAN;
-        emit(out, nmea_vdr(&s, tk, dir_t, dir_m, kn));
+        emit(out, nmea_vdr(SLOT, tk, dir_t, dir_m, kn));
         break;
     }
 
     case 127245:  /* Rudder → RSA */
-        emit(out, nmea_rsa(&s, tk, getf(m, "Position"), NMEA_NA));
+        emit(out, nmea_rsa(SLOT, tk, getf(m, "Position"), NMEA_NA));
         break;
 
     case 128259: { /* Speed → VHW (vitesse surface) */
         double stw = getf(m, "Speed Water Referenced");
-        emit(out, nmea_vhw(&s, tk, NMEA_NA, NMEA_NA, isnan(stw) ? NAN : stw * MS_TO_KN));
+        emit(out, nmea_vhw(SLOT, tk, NMEA_NA, NMEA_NA, isnan(stw) ? NAN : stw * MS_TO_KN));
         break;
     }
 
     case 128275:  /* Distance Log → VLW (max des DST : le plus avancé) */
-        emit(out, map_log_max(mp, m, d, now_ms, &s));
+        emit(out, map_log_max(mp, m, d, now_ms, SLOT));
         break;
 
     case 130312:   /* Temperature (DÉPRÉCIÉ) — air (SCX/Outside) → MDA */
@@ -465,18 +456,18 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
            130312, déprécié, en "Actual Temperature" (16 bits). */
         double t = getf(m, m->pgn == 130316 ? "Temperature" : "Actual Temperature");
         if (has_word(d->discriminant, "Sea"))
-            emit(out, nmea_mtw(&s, tk, t));
+            emit(out, nmea_mtw(SLOT, tk, t));
         else if (has_word(d->discriminant, "Outside"))
-            emit(out, map_mda(mp, now_ms, &s, NMEA_NA, t, false));
+            emit(out, map_mda(mp, now_ms, SLOT, NMEA_NA, t, false));
         break;
     }
 
     case 130314:  /* Actual Pressure → MDA (pression + temp air mémorisée) */
-        emit(out, map_mda(mp, now_ms, &s, getf(m, "Pressure"), NMEA_NA, true));
+        emit(out, map_mda(mp, now_ms, SLOT, getf(m, "Pressure"), NMEA_NA, true));
         break;
 
     case 128267:  /* Water Depth → DPT (minimum des DST) */
-        emit(out, map_depth_min(mp, m, d, now_ms, &s));
+        emit(out, map_depth_min(mp, m, d, now_ms, SLOT));
         break;
 
     default:

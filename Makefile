@@ -7,8 +7,13 @@
 #   make clean
 
 CC      ?= cc
-CFLAGS  ?= -O2 -Wall -Wextra -std=c11 -D_GNU_SOURCE
-LDFLAGS ?=
+# -O2 + LTO + une section par fonction/donnée, et --gc-sections : le code mort
+# (fonctions d'un module que CE binaire n'appelle pas) disparaît à l'édition
+# de liens. Binaire plus petit, MÊME vitesse que -O2 seul ; -Os aurait gagné
+# davantage de place mais rendait n2k-mux 20 % plus lent (mesuré : 900 000
+# messages, 2,0 s contre 1,68 s de CPU), donc plus gourmand en énergie.
+CFLAGS  ?= -O2 -flto -ffunction-sections -fdata-sections -Wall -Wextra -std=c11 -D_GNU_SOURCE
+LDFLAGS ?= -flto -Wl,--gc-sections
 
 PREFIX  ?= /usr/local
 DESTDIR ?=
@@ -39,11 +44,13 @@ NETOUT_OBJ   := $(BUILD)/netout.o
 YDRAW_OBJ    := $(BUILD)/ydraw.o
 # sha256 : SHA-256 + HMAC, pour le cookie de session de l'interface web.
 SHA256_OBJ   := $(BUILD)/sha256.o
+# Remplacement atomique de fichier (temporaire + rename), partagé
+ATOMIC_OBJ   := $(BUILD)/atomicfile.o
 
 DAEMON_OBJ   := $(BUILD)/daemon.o
 
 # Tous les objets du pipeline (hors testeurs)
-CORE_OBJ := $(JSONL_OBJ) $(REGISTRY_OBJ) $(CONFIG_OBJ) $(ARBITER_OBJ) $(NMEA_OBJ) $(MAPPER_OBJ) $(AISDEDUP_OBJ) $(SOURCES_OBJ) $(STATS_OBJ)
+CORE_OBJ := $(JSONL_OBJ) $(REGISTRY_OBJ) $(CONFIG_OBJ) $(ARBITER_OBJ) $(NMEA_OBJ) $(MAPPER_OBJ) $(AISDEDUP_OBJ) $(SOURCES_OBJ) $(STATS_OBJ) $(ATOMIC_OBJ)
 
 .PHONY: all clean install uninstall test debug
 all: n2k-mux n2k-mux-web n2k-sim n2k-filter ydraw-bridge test_jsonl test_registry test_nmea0183 test_config test_arbiter test_mapper test_aisdedup test_sources test_stats test_netout test_ydraw test_inimerge test_polar test_sha256
@@ -52,7 +59,15 @@ $(BUILD):
 	mkdir -p $(BUILD)
 
 $(BUILD)/%.o: $(SRCDIR)/%.c | $(BUILD)
-	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
+	$(CC) $(CFLAGS) -I$(BUILD) -MMD -MP -c $< -o $@
+
+# Page web : src/web_page.html compressée (gzip -9n : sans nom ni date, build
+# reproductible) puis écrite en tableau C. od est POSIX (pas de xxd requis).
+$(BUILD)/web_page.h: $(SRCDIR)/web_page.html | $(BUILD)
+	{ echo 'static const unsigned char PAGE_GZ[] = {'; \
+	  gzip -9n -c $< | od -An -v -tx1 | sed 's/ \([0-9a-f][0-9a-f]\)/0x\1,/g'; \
+	  echo '};'; } > $@.tmp && mv $@.tmp $@
+$(BUILD)/web.o: $(BUILD)/web_page.h
 
 # --- Module (a) : parser jsonl + son testeur ---
 test_jsonl: $(JSONL_OBJ) $(BUILD)/test_jsonl.o
@@ -83,11 +98,11 @@ test_aisdedup: $(JSONL_OBJ) $(REGISTRY_OBJ) $(CONFIG_OBJ) $(AISDEDUP_OBJ) $(BUIL
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 # --- Module sources (pont daemon→UI web) + son testeur ---
-test_sources: $(JSONL_OBJ) $(REGISTRY_OBJ) $(SOURCES_OBJ) $(BUILD)/test_sources.o
+test_sources: $(JSONL_OBJ) $(REGISTRY_OBJ) $(SOURCES_OBJ) $(ATOMIC_OBJ) $(BUILD)/test_sources.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 # --- Module stats (débit / charge de bus estimée) + son testeur ---
-test_stats: $(STATS_OBJ) $(BUILD)/test_stats.o
+test_stats: $(STATS_OBJ) $(ATOMIC_OBJ) $(BUILD)/test_stats.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 # --- Module netout (serveur TCP de diffusion) + son testeur ---
@@ -115,7 +130,7 @@ n2k-mux: $(CORE_OBJ) $(BUILD)/cansock.o $(BUILD)/busmap.o $(DAEMON_OBJ)
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS) -lm
 
 # --- Interface web de gestion (zéro dépendance) ---
-n2k-mux-web: $(CONFIG_OBJ) $(INIMERGE_OBJ) $(POLAR_OBJ) $(SHA256_OBJ) $(BUILD)/web.o
+n2k-mux-web: $(CONFIG_OBJ) $(INIMERGE_OBJ) $(POLAR_OBJ) $(SHA256_OBJ) $(ATOMIC_OBJ) $(BUILD)/web.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS) -lm
 
 # --- Outil de test : pont canboat/actisense → YDRAW → TCP (pour qtVlm N2K) ---
@@ -123,7 +138,7 @@ ydraw-bridge: $(YDRAW_OBJ) $(NETOUT_OBJ) $(BUILD)/ydraw_bridge.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 # --- Outil de test : simulateur de flux N2K (JSON-lines) pour tous les PGN ---
-n2k-sim: $(BUILD)/simulator.o $(POLAR_OBJ)
+n2k-sim: $(BUILD)/simulator.o $(POLAR_OBJ) $(ATOMIC_OBJ)
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS) -lm
 
 # --- Filtre N2K→N2K socketcan (frame-passthrough can0 → vcan0 + YDRAW/TCP) ---
@@ -152,17 +167,19 @@ debug:
 
 # --- Installation système (daemon + service systemd) ---
 # make install            installe le daemon, le service et les exemples
+# Binaires installés SANS symboles (install -s) : ceux du dépôt les gardent,
+# pour gdb et les traces des sanitizers.
 install: n2k-mux n2k-mux-web n2k-filter ydraw-bridge n2k-sim
 	install -d $(DESTDIR)$(PREFIX)/bin
-	install -m755 n2k-mux $(DESTDIR)$(PREFIX)/bin/n2k-mux
+	install -s -m755 n2k-mux $(DESTDIR)$(PREFIX)/bin/n2k-mux
 	install -m755 n2k-mux-run $(DESTDIR)$(PREFIX)/bin/n2k-mux-run
 	install -m755 n2k-mux-can-run $(DESTDIR)$(PREFIX)/bin/n2k-mux-can-run
 	install -m755 n2k-mux-sim-run $(DESTDIR)$(PREFIX)/bin/n2k-mux-sim-run
 	install -m755 n2k-mux-switch $(DESTDIR)$(PREFIX)/bin/n2k-mux-switch
-	install -m755 n2k-sim $(DESTDIR)$(PREFIX)/bin/n2k-sim
-	install -m755 n2k-mux-web $(DESTDIR)$(PREFIX)/bin/n2k-mux-web
-	install -m755 n2k-filter $(DESTDIR)$(PREFIX)/bin/n2k-filter
-	install -m755 ydraw-bridge $(DESTDIR)$(PREFIX)/bin/ydraw-bridge
+	install -s -m755 n2k-sim $(DESTDIR)$(PREFIX)/bin/n2k-sim
+	install -s -m755 n2k-mux-web $(DESTDIR)$(PREFIX)/bin/n2k-mux-web
+	install -s -m755 n2k-filter $(DESTDIR)$(PREFIX)/bin/n2k-filter
+	install -s -m755 ydraw-bridge $(DESTDIR)$(PREFIX)/bin/ydraw-bridge
 	install -Dm644 n2k-mux.service $(DESTDIR)/etc/systemd/system/n2k-mux.service
 	install -Dm644 n2k-mux-can.service $(DESTDIR)/etc/systemd/system/n2k-mux-can.service
 	install -Dm644 n2k-mux-sim.service $(DESTDIR)/etc/systemd/system/n2k-mux-sim.service

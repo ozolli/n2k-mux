@@ -50,13 +50,21 @@ typedef struct {
 /* Démarre une phrase : "$" + talker (2 car.) + type. Réinitialise s. */
 void nmea_begin(nmea_t *s, const char *talker, const char *type);
 
-/* Ajoute un champ (chacun préfixé d'une virgule). */
-void nmea_field_str(nmea_t *s, const char *v);          /* chaîne (NULL → vide) */
-void nmea_field_int(nmea_t *s, int v);                  /* entier décimal */
-void nmea_field_intw(nmea_t *s, int v, int width);      /* entier zéro-paddé */
-void nmea_field_f(nmea_t *s, double v, int decimals);   /* flottant ; NMEA_NA → vide */
-void nmea_field_char(nmea_t *s, char c);                /* 1 caractère (0 → vide) */
-void nmea_field_empty(nmea_t *s);                       /* champ vide */
+/* Ajoute des champs (chacun préfixé d'une virgule), décrits par `spec`, un
+ * code par champ, les valeurs suivant dans l'ordre :
+ *   fN  réel (double) à N décimales ; NaN → champ vide
+ *   rN  réel (double) arrondi, en entier sur N chiffres ; NaN → vide
+ *   wN  entier (int) sur N chiffres          i  entier (int)
+ *   c   caractère (int ; 0 → vide)           =x caractère fixe x (sans valeur)
+ *   s   chaîne (NULL → vide)                 e  champ vide (sans valeur)
+ *   E   réel signé (double) → « magnitude,E|W » à 1 décimale ; NaN → « ,, »
+ *   a   latitude « ddmm.mmmm,N|S »,  o  longitude « dddmm.mmmm,E|W » (double)
+ *   t   heure « hhmmss.ss » (int hh, int mm, double ss) ; hh < 0 → vide
+ *   d   date « ddmmyy » (int jour, mois, année) ; une valeur ≤ 0 → vide */
+void nmea_add(nmea_t *s, const char *spec, ...);
+
+/* nmea_begin + nmea_add + nmea_end : une phrase complète, ou NULL. */
+const char *nmea_fmt(nmea_t *s, const char *talker, const char *type, const char *spec, ...);
 
 /* Termine la phrase : ajoute "*hh\r\n". Retourne s->buf, ou NULL si dépassement. */
 const char *nmea_end(nmea_t *s);
@@ -138,9 +146,6 @@ const char *nmea_vhw(nmea_t *s, const char *talker,
 const char *nmea_vlw(nmea_t *s, const char *talker,
                      double total_water_nm, double trip_water_nm);
 
-/* XDR générique : un quadruplet (type, valeur, unité, identifiant). */
-const char *nmea_xdr(nmea_t *s, const char *talker,
-                     char type, double value, int decimals, char unit, const char *id);
 /* XDR attitude : pitch + roll (deg). Chaque champ NMEA_NA est omis. */
 const char *nmea_xdr_attitude(nmea_t *s, const char *talker,
                               double pitch, double roll);

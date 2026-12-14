@@ -1,0 +1,552 @@
+<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'>
+<meta name='viewport' content='width=device-width,initial-scale=1'>
+<title>n2k-mux</title>
+<style>
+:root{--bg:#0f1216;--fg:#d8dee5;--panel:#161b22;--border:#2a313a;--row:#222a33;--muted:#8b949e;--accent:#58a6ff;--btn:#21262d;--active:#1f6feb;--inbg:#0b0e12;--save:#238636;--code:#7ee787;--dot:#3fb950;--warn:#d29922;--okbg:#12351f;--okfg:#7ee787;--errbg:#3a1212;--errfg:#ff7b72;--chip:#0d1117}
+body.light{--bg:#ffffff;--fg:#1b2430;--panel:#f3f5f8;--border:#cfd8e3;--row:#e3e9f0;--muted:#5b6675;--accent:#0b62d6;--btn:#e6ebf2;--active:#1f6feb;--inbg:#ffffff;--save:#1a7f37;--code:#0a7a33;--dot:#1a7f37;--warn:#9a6a00;--okbg:#e6f4ea;--okfg:#136a2e;--errbg:#fdecec;--errfg:#b42318;--chip:#eef2f7}
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+header{background:var(--panel);padding:.6em 1em;border-bottom:1px solid var(--border);display:flex;gap:1em;align-items:center}
+header b{color:var(--accent)}nav{display:flex;gap:.3em}
+nav button{background:var(--btn);color:var(--fg);border:1px solid var(--border);padding:.4em .9em;border-radius:6px;cursor:pointer}
+nav button.on{background:var(--active);border-color:var(--active);color:#fff}
+.hbtn{background:var(--btn);color:var(--fg);border:1px solid var(--border);padding:.25em .55em;border-radius:6px;cursor:pointer;font-size:.85em}
+main{padding:1em}#sources{max-width:820px;margin:0 auto}.tab{display:none}.tab.on{display:block}
+table{border-collapse:collapse;width:100%;margin:.5em 0}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:.2em .9em .5em;flex:0 0 auto}
+.card h3{margin:.5em 0 0;font-size:.95em;color:var(--accent)}
+th,td{padding:.35em .7em;border-bottom:1px solid var(--row);text-align:left}
+th{color:var(--muted);font-weight:600;font-size:.85em}th.n,td.n{text-align:right}td.n{font-variant-numeric:tabular-nums}
+code{color:var(--code)}.pill{display:inline-block;background:var(--btn);border-radius:10px;padding:.05em .5em;margin:.1em;font-size:.82em}
+.bar{background:var(--btn);border-radius:5px;height:16px;overflow:hidden;min-width:120px;display:inline-block;vertical-align:middle}
+.bar>i{display:block;height:100%;background:var(--active)}
+.btn{background:var(--save);color:#fff;border:0;padding:.5em 1.1em;border-radius:6px;cursor:pointer;margin-right:.5em}
+.btn.sec{background:var(--btn);color:var(--fg);border:1px solid var(--border)}
+#arb_msg,#src_msg{margin:.6em 0;padding:.5em .8em;border-radius:6px;display:none}#arb_msg.ok,#src_msg.ok{display:block;background:var(--okbg);color:var(--okfg)}
+#arb_msg.err,#src_msg.err{display:block;background:var(--errbg);color:var(--errfg);white-space:pre-wrap}
+.ni{background:var(--inbg);color:var(--fg);border:1px solid var(--border);border-radius:4px;padding:.15em .4em;width:7em}
+.ri{background:var(--inbg);color:var(--fg);border:1px solid var(--border);border-radius:4px;padding:.15em .3em;width:5em;text-align:right}
+small{color:var(--muted)}
+.bok{color:var(--dot)}.blo{color:var(--warn)}.bnu{color:var(--muted)}/* statut : émis / supplanté / neutre */
+.dot{color:var(--dot)}.dotoff{color:var(--border)}/* pastille vivant */
+.ob{background:var(--btn);color:var(--fg);border:1px solid var(--border);border-radius:4px;cursor:pointer;padding:0 .35em;margin:0 1px}
+select{background:var(--inbg);color:var(--fg);border:1px solid var(--border);border-radius:4px;padding:.1em .3em}
+.tg{font-size:.85em;margin-left:.7em;white-space:nowrap;color:var(--fg)}
+.arb th,.arb td{white-space:nowrap;vertical-align:middle}
+td.c,th.c{text-align:center}
+.arb td.srccol,.arb th.srccol{white-space:normal;width:100%}
+.chip{display:inline-block;border:1px solid var(--border);border-radius:6px;padding:.1em .45em;margin:.12em .2em;background:var(--chip);white-space:nowrap;font-size:.9em}
+.sl{display:inline-block;font-size:.82em;white-space:nowrap;margin:0 .35em .1em 0}
+.arb tr.ign td{opacity:.45}.arb tr.ign td:first-child{opacity:1}
+.dead{color:var(--errfg);font-weight:600}
+.btn.mob{background:var(--btn);color:var(--fg);border:1px solid var(--border)}
+.btn.mob.on{background:var(--errbg);color:var(--errfg);border-color:var(--errfg);font-weight:600}
+.err{color:var(--errfg)}
+</style></head><body>
+<header><b>n2k-mux</b>
+<nav><button data-t='sources' class='on' data-i18n='tab_sources'>Sources</button><button data-t='arbitrage' data-i18n='tab_arb'>Arbitrage</button><button data-t='sim' data-i18n='tab_sim'>Simulateur</button></nav>
+<span style='margin-left:auto;display:flex;gap:.5em;align-items:center'><button id='logout' class='hbtn' title='Déconnexion / Sign out' hidden>⏻</button><button id='lang' class='hbtn' title='Langue / Language'></button><button id='theme' class='hbtn' title='Thème / Theme'></button><small id='clock'></small></span></header>
+<main>
+<section id='sources' class='tab on'>
+<div id='src_msg'></div>
+<div style='margin:.2em 0 .6em'><button class='btn' id='src_save' data-i18n='save_names'>Enregistrer les noms</button><button class='btn sec' id='src_reload' data-i18n='refresh'>Rafraîchir</button><small> &nbsp;<span data-i18n='src_help'></span></small></div>
+<div id='src_body'>…</div></section>
+<section id='arbitrage' class='tab'>
+<div id='arb_msg'></div>
+<div style='margin:.2em 0 .6em'><button class='btn' id='arb_save' data-i18n='save_arb'>Enregistrer l'arbitrage</button><button class='btn sec' id='arb_reload' data-i18n='refresh'>Rafraîchir</button><label class=sl style='margin-left:.6em'><input type=checkbox id='arb_unseen'> <span data-i18n='show_unseen'></span></label><small> &nbsp;<span data-i18n='arb_help'></span></small></div>
+<div id='arb_load' class='card' style='margin-bottom:.6em'></div>
+<div id='arb_body'>…</div></section>
+<section id='sim' class='tab'>
+<div id='sim_msg'></div>
+<div style='margin:.2em 0 .6em'><label class=sl><input type=checkbox id='sim_on'> <b><span data-i18n='sim_on'></span></b></label><button class='btn sec' id='sim_reload' data-i18n='refresh'>Rafraîchir</button><small> &nbsp;<span data-i18n='sim_help'></span></small></div>
+<div id='sim_body' style='max-width:760px'>…</div>
+<div class='card' style='max-width:760px;margin-top:.6em'><h3 data-i18n='sim_derived_t'></h3><div id='sim_state'></div><small><span data-i18n='sim_derived'></span></small></div>
+</section>
+</main>
+<script>
+// Session expirée ou révoquée : toute réponse 401 renvoie vers la connexion.
+{const f0=window.fetch;window.fetch=async(...a)=>{const r=await f0(...a);if(r.status===401)location.href='/';return r;};}
+let lang=localStorage.getItem('lang')||((navigator.language||'fr').toLowerCase().startsWith('fr')?'fr':'en');
+let theme=localStorage.getItem('theme')||((window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark');
+const L={fr:{
+tab_sources:'Sources',tab_arb:'Arbitrage',save_names:'Enregistrer les noms',save_arb:'Enregistrer l’arbitrage',refresh:'Rafraîchir',
+src_help:'nommer une source la rend utilisable dans l’onglet Arbitrage',arb_help:'case = source retenue · ◀▶ = ordre de priorité',
+h_src:'src',h_name:'Nom',h_ignore:'Ignorer',h_ident:'Identité',h_model:'Modèle',h_pgns:'PGNs publiés',
+a_mode:'Mode',a_talker:'Talker',a_sent:'Phrases 0183',a_ms:'ms',a_sources:'Sources',a_sub:'(gauche = prioritaire)',a_total:'Total reçu',a_hz:'Hz',
+t_src:'Adresse source NMEA 2000 (0-251) ; peut changer aux réallocations d’adresse du bus',
+t_name:'Nom logique éditable. Le saisir ici rend la source utilisable dans l’onglet Arbitrage',
+t_ignore:'Ignorer toutes les trames de cette source ([ignore] src)',
+t_ident:'Identité stable de l’appareil (Model Serial Code ou Unique Number) — survit aux changements d’adresse',
+t_model:'Modèle / fabricant déclaré par l’appareil (PGN 126996 Product Information)',
+t_pgns:'PGN réellement émis par cet appareil et leur nombre',
+t_pgn:'Numéro de PGN NMEA 2000 (+ discriminant éventuel) et son rôle',
+t_mode:'Mode de sélection : priority (1re source vivante), min (profondeur, sécurité), max (loch), fusion (AIS, dédup MMSI)',
+t_n2k:'Réémettre ce PGN en NMEA 2000 (vcan0 + YDRAW). Décoché = ce PGN est coupé du flux N2K arbitré',
+t_talker:'Talker 0183 pour ce PGN (2 lettres, ex. GP, II, HE). Vide = talker global de la sortie',
+t_sent:'Phrases 0183 émises pour ce PGN. Tout coché = défaut ; un sous-ensemble = liste blanche [sentence] ; rien coché = pas de 0183 pour ce PGN',
+t_ms:'Intervalle minimum entre deux phrases de ce PGN, en millisecondes (throttle). Vide ou 0 = pas de limite',
+t_sources:'Sources vues sur le bus pour ce PGN. Cochée = retenue ; ordre de gauche à droite = priorité décroissante ; ◀▶ réordonne',
+t_total:'Nombre total de messages de ce PGN reçus depuis le démarrage du daemon',
+t_hz:'Fréquence d’arrivée mesurée du PGN (messages par seconde, toutes sources confondues)',
+t_ign:'Ignorer complètement ce PGN : ni arbitrage, ni sortie 0183/N2K ([ignore] pgn)',
+measured:'mesuré',estimated:'estimé',frames_s:'trames/s',sent_s:'phrases/s',
+names_saved:'Noms enregistrés et rechargés.',arb_saved:'Arbitrage enregistré et rechargé.',rej_line:'Refusé — ligne ',err_pfx:'Erreur : ',
+no_src:'Aucune source vue (le daemon tourne ?).',na_src:'sources.json indisponible.',na_bm:'busmap/rules indisponible (daemon avec --busmap ?).',
+to_name:'à nommer',ignore_lbl:'ignorer',show_unseen:'PGN non vus',arb_none:'Aucun PGN vu pour l’instant (le bus émet ? sinon, cocher « PGN non vus »).',
+stale:'FLUX MORT : aucun message depuis',stale_never:'FLUX MORT : aucun message reçu',
+tab_sim:'Simulateur',sim_on:'Simulateur actif',
+sim_help:'bateau simulé, sans matériel : ces six grandeurs pilotent tout le flux',
+sim_hdg:'Cap vrai (HDG)',sim_stw:'Vitesse surface (STW)',
+sim_cog:'Route fond (COG)',sim_sog:'Vitesse fond (SOG)',sim_set:'Direction du courant (set)',
+sim_drift:'Vitesse du courant (drift)',sim_twd:'Direction du vent vrai (TWD)',sim_tws:'Vitesse du vent vrai (TWS)',
+sim_twa:'Angle du vent vrai (TWA)',sim_awa:'Angle du vent apparent (AWA)',sim_aws:'Vitesse du vent apparent (AWS)',
+sim_lat:'Latitude',sim_lon:'Longitude',
+sim_auto:'auto',sim_saved:'Simulateur mis à jour.',sim_na:'Pilotage indisponible (chemin --sim-control accessible ?).',
+sim_boat:'Bateau',sim_cur:'Courant',sim_wind:'Vent vrai',
+sim_set_lbl:'réglé',sim_calc:'déduit',sim_wpilot_lbl:'pilote au vent',sim_held_lbl:'tenu',sim_nostate:'État déduit indisponible : le simulateur ne tourne pas, ou --state n’est pas publié.',
+sim_derived_t:'Valeurs déduites',
+sim_derived:'Six entrées et tout en découle : route et vitesse fond = vecteur surface plus vecteur courant ; angle du vent vrai = TWD moins le cap ; vent apparent = vent vrai moins le vecteur bateau. Giration = dérivée du cap, nulle si le cap est imposé.',
+sim_nostart:'La bascule ne fait que rendre le simulateur muet : aucune commande de démarrage n’est configurée (--sim-start).',
+sim_run_on:'Chaîne simulée en service.',sim_run_off:'Simulateur arrêté : la chaîne réelle a la main.',
+sim_go_sim:'Bascule vers la chaîne simulée…',sim_go_real:'Bascule vers le réseau réel…',
+sim_cmd_err:'La commande de bascule a échoué (voir journalctl -u n2k-mux-web).',
+sim_dir:'°',sim_kn:'nds',sim_pct:'%',sim_min:'min',
+sim_random:'Vent aléatoire',sim_tws_var:'Amplitude de la force (totale)',sim_twd_var:'Amplitude de la direction (totale)',
+sim_wind_period:'Durée typique des séquences',
+sim_random_help:'Force et direction évoluent par séquences : cible tirée au hasard dans l’amplitude totale, transition plus ou moins rapide, puis palier. TWD et TWS ci-dessus deviennent la BASE autour de laquelle le vent varie.',
+sim_polar_t:'Polaire',sim_polar_none:'— aucune —',sim_stw_polar:'Vitesse surface calculée par la polaire',
+sim_polar_help:'STW = polaire(TWA eau, TWS eau), interpolée entre les lignes et colonnes du fichier. Le vent « eau » est le vent vrai moins le courant : c’est celui dans lequel le bateau avance.',
+sim_polar_dir:'Dossier : ',sim_polar_nodir:'dossier introuvable',sim_polar_bad:'illisible',
+sim_twa_w:'TWA eau',sim_tws_w:'TWS eau',sim_twd_base:'TWD de base',sim_tws_base:'TWS de base',
+sim_mob:'Homme à la mer',sim_mob_pos:'Position du MOB : ',
+sim_mob_b1:'Bouton MOB du bord',sim_mob_b2:'Balise AIS-MOB',sim_mob_stop:'Annuler',
+sim_mob_on1:'MOB DÉCLARÉ — bouton du bord',sim_mob_on2:'MOB DÉCLARÉ — balise AIS',
+sim_mob_nofix:'Balise sans point GNSS : position non émise',
+sim_mob_help:'Deux scénarios distincts, la position étant figée à l’instant de l’appui. Bouton du bord : PGN 127233 seul, personne n’émet à l’eau. Balise AIS-MOB : un 129038 au MMSI 972000001, statut AIS-SART, qui ressort aussi en 0183 sur le 10110. La balise met 15 à 45 s à accrocher son GNSS : d’abord une alerte sans position, puis le point.',
+sim_rand_lbl:'aléatoire',sim_polar_lbl:'polaire',sim_port:'bâbord',sim_stbd:'tribord'
+},en:{
+tab_sources:'Sources',tab_arb:'Arbitration',save_names:'Save names',save_arb:'Save arbitration',refresh:'Refresh',
+src_help:'naming a source makes it usable in the Arbitration tab',arb_help:'checkbox = selected source · ◀▶ = priority order',
+h_src:'src',h_name:'Name',h_ignore:'Ignore',h_ident:'Identity',h_model:'Model',h_pgns:'Published PGNs',
+a_mode:'Mode',a_talker:'Talker',a_sent:'0183 sentences',a_ms:'ms',a_sources:'Sources',a_sub:'(left = highest priority)',a_total:'Total recv',a_hz:'Hz',
+t_src:'NMEA 2000 source address (0-251); may change on bus address reallocation',
+t_name:'Editable logical name. Setting it here makes the source usable in the Arbitration tab',
+t_ignore:'Ignore all frames from this source ([ignore] src)',
+t_ident:'Stable device identity (Model Serial Code or Unique Number) — survives address changes',
+t_model:'Model / manufacturer declared by the device (PGN 126996 Product Information)',
+t_pgns:'PGNs actually transmitted by this device and their count',
+t_pgn:'NMEA 2000 PGN number (+ optional discriminant) and its role',
+t_mode:'Selection mode: priority (first live source), min (depth, safety), max (log), fusion (AIS, MMSI dedup)',
+t_n2k:'Re-emit this PGN in NMEA 2000 (vcan0 + YDRAW). Unchecked = this PGN is dropped from the arbitrated N2K stream',
+t_talker:'0183 talker for this PGN (2 letters, e.g. GP, II, HE). Empty = global output talker',
+t_sent:'0183 sentences emitted for this PGN. All checked = default; a subset = [sentence] whitelist; none checked = no 0183 for this PGN',
+t_ms:'Minimum interval between two sentences of this PGN, in milliseconds (throttle). Empty or 0 = no limit',
+t_sources:'Sources seen on the bus for this PGN. Checked = selected; left-to-right = decreasing priority; ◀▶ reorders',
+t_total:'Total number of messages of this PGN received since daemon start',
+t_hz:'Measured arrival rate of the PGN (messages per second, all sources combined)',
+t_ign:'Completely ignore this PGN: no arbitration, no 0183/N2K output ([ignore] pgn)',
+measured:'measured',estimated:'estimated',frames_s:'frames/s',sent_s:'sentences/s',
+names_saved:'Names saved and reloaded.',arb_saved:'Arbitration saved and reloaded.',rej_line:'Rejected — line ',err_pfx:'Error: ',
+no_src:'No source seen (is the daemon running?).',na_src:'sources.json unavailable.',na_bm:'busmap/rules unavailable (daemon with --busmap?).',
+to_name:'to name',ignore_lbl:'ignore',show_unseen:'unseen PGNs',arb_none:'No PGN seen yet (is the bus active? otherwise tick “unseen PGNs”).',
+stale:'STREAM DEAD: no message for',stale_never:'STREAM DEAD: no message received',
+tab_sim:'Simulator',sim_on:'Simulator running',
+sim_help:'simulated boat, no hardware: these six inputs drive the whole stream',
+sim_hdg:'True heading (HDG)',sim_stw:'Speed through water (STW)',
+sim_cog:'Course over ground (COG)',sim_sog:'Speed over ground (SOG)',sim_set:'Current direction (set)',
+sim_drift:'Current speed (drift)',sim_twd:'True wind direction (TWD)',sim_tws:'True wind speed (TWS)',
+sim_twa:'True wind angle (TWA)',sim_awa:'Apparent wind angle (AWA)',sim_aws:'Apparent wind speed (AWS)',
+sim_lat:'Latitude',sim_lon:'Longitude',
+sim_auto:'auto',sim_saved:'Simulator updated.',sim_na:'Control unavailable (is --sim-control writable?).',
+sim_boat:'Boat',sim_cur:'Current',sim_wind:'True wind',
+sim_set_lbl:'set',sim_calc:'derived',sim_wpilot_lbl:'wind pilot',sim_held_lbl:'held',sim_nostate:'Derived state unavailable: the simulator is not running, or --state is not published.',
+sim_derived_t:'Derived values',
+sim_derived:'Six inputs, everything else follows: course and speed over ground = water vector plus current vector; true wind angle = TWD minus heading; apparent wind = true wind minus boat vector. Rate of turn = heading derivative, zero when the heading is forced.',
+sim_nostart:'The toggle only silences the simulator: no start command is configured (--sim-start).',
+sim_run_on:'Simulated chain in service.',sim_run_off:'Simulator stopped: the real chain is in charge.',
+sim_go_sim:'Switching to the simulated chain…',sim_go_real:'Switching to the real network…',
+sim_cmd_err:'The switch command failed (see journalctl -u n2k-mux-web).',
+sim_dir:'°',sim_kn:'kn',sim_pct:'%',sim_min:'min',
+sim_random:'Random wind',sim_tws_var:'Speed amplitude (total)',sim_twd_var:'Direction amplitude (total)',
+sim_wind_period:'Typical sequence length',
+sim_random_help:'Speed and direction change in sequences: a random target within the total amplitude, a faster or slower transition, then a plateau. TWD and TWS above become the BASE the wind varies around.',
+sim_polar_t:'Polar',sim_polar_none:'— none —',sim_stw_polar:'Speed through water from the polar',
+sim_polar_help:'STW = polar(water TWA, water TWS), interpolated between the file rows and columns. The water wind is the true wind minus the current: the wind the boat actually sails in.',
+sim_polar_dir:'Folder: ',sim_polar_nodir:'folder not found',sim_polar_bad:'unreadable',
+sim_twa_w:'Water TWA',sim_tws_w:'Water TWS',sim_twd_base:'Base TWD',sim_tws_base:'Base TWS',
+sim_mob:'Man overboard',sim_mob_pos:'MOB position: ',
+sim_mob_b1:'MOB button on board',sim_mob_b2:'AIS-MOB beacon',sim_mob_stop:'Cancel',
+sim_mob_on1:'MOB DECLARED — button on board',sim_mob_on2:'MOB DECLARED — AIS beacon',
+sim_mob_nofix:'Beacon with no GNSS fix: position not transmitted',
+sim_mob_help:'Two distinct scenarios; either way the position is frozen when you press. Button on board: PGN 127233 alone, nothing transmits in the water. AIS-MOB beacon: a 129038 at MMSI 972000001, status AIS-SART, which also comes out as 0183 on 10110. The beacon takes 15 to 45 s to get its GNSS fix: an alert with no position first, then the fix.',
+sim_rand_lbl:'random',sim_polar_lbl:'polar',sim_port:'port',sim_stbd:'starboard'
+}};
+const T=k=>{const o=L[lang];return (o&&o[k]!=null)?o[k]:k;};
+function applyI18n(){document.querySelectorAll('[data-i18n]').forEach(e=>{e.textContent=T(e.dataset.i18n);});document.documentElement.lang=lang;}
+const $=s=>document.querySelector(s),H=(t,n)=>{n=n??0;return Number(n).toFixed(t)};
+const ms=h=>(h>0.0001)?Math.round(1000/h)+' ms':'— ms';
+// Échappe AUSSI les guillemets : esc() sert dans des attributs (value="…",
+// data-ident="…"). Sans cela, un nom de polaire ou une chaîne publiée par un
+// appareil contenant un guillemet sortait de l'attribut et injectait du HTML.
+function esc(s){return (''+s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+ document.querySelectorAll('.tab').forEach(x=>x.classList.remove('on'));$('#'+b.dataset.t).classList.add('on');
+ // L'onglet courant va dans l'ancre de l'adresse : un favori ou un
+ // rechargement rouvre le même onglet (#sim, #arbitrage, #sources).
+ try{history.replaceState(null,'','#'+b.dataset.t);}catch(e){}
+ if(b.dataset.t==='arbitrage')loadArb();
+ if(b.dataset.t==='sources')renderSources();
+ if(b.dataset.t==='sim')loadSim();
+});
+async function jget(u){const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.json()}
+function smsg(t,cls){const m=$('#src_msg');m.textContent=t;m.className=t?(cls||'ok'):'';}
+async function renderSources(){try{const r=await Promise.all([jget('/api/sources'),jget('/api/rules')]);const a=r[0],ru=r[1];
+ a.sort((x,y)=>x.src-y.src);
+ const nm={};for(const s of (ru.sources||[]))nm[s.ident]=s.name;
+ const ig=(ru.ignore&&ru.ignore.src)||[];
+ let h='<table><tr>'
+  +'<th class=n title="'+esc(T('t_src'))+'">'+T('h_src')+'</th>'
+  +'<th title="'+esc(T('t_name'))+'">'+T('h_name')+'</th>'
+  +'<th class=c title="'+esc(T('t_ignore'))+'">'+T('h_ignore')+'</th>'
+  +'<th title="'+esc(T('t_ident'))+'">'+T('h_ident')+'</th>'
+  +'<th title="'+esc(T('t_model'))+'">'+T('h_model')+'</th>'
+  +'<th title="'+esc(T('t_pgns'))+'">'+T('h_pgns')+'</th>'
+  +'</tr>';
+ for(const s of a){if(!s.ident)continue;h+='<tr><td class=n>'+s.src+'</td>'
+  +'<td><input class=ni data-ident="'+esc(s.ident)+'" value="'+esc(nm[s.ident]||'')+'" placeholder="—"></td>'
+  +'<td class=c><input type=checkbox class=ig data-src='+s.src+(ig.indexOf(s.src)>=0?' checked':'')+'></td>'
+  +'<td><code>'+esc(s.ident)+'</code></td><td>'+esc(s.model||s.mfg||'')+'</td>'
+  +'<td>'+(s.pgns||[]).slice().sort((p,q)=>p.pgn-q.pgn).map(p=>'<span class=pill>'+p.pgn+'</span>').join('')+'</td></tr>';}
+ h+='</table>';$('#src_body').innerHTML='<div class=card>'+(a.length?h:'<p><small>'+T('no_src')+'</small></p>')+'</div>';
+}catch(e){$('#src_body').innerHTML='<p><small>'+T('na_src')+'</small></p>';}}
+// Fusion des noms saisis dans la config. `shown` : identité → nom saisi, pour
+// les SEULS appareils affichés (vus depuis le démarrage du daemon). Une source
+// configurée mais absente du tableau (appareil éteint, ou chaîne simulée qui
+// n'affiche que ses appareils) est GARDÉE telle quelle, et ses règles aussi.
+// Avant, [sources] était reconstruite à partir du seul tableau : un clic
+// effaçait ces sources et leur nom dans toutes les règles.
+function mergeSrcNames(ru,shown){const rn=new Map(),sources=[],done=new Set();
+ for(const s of (ru.sources||[])){
+  if(shown.has(s.ident)){const v=shown.get(s.ident);rn.set(s.name,v);done.add(s.ident);if(v)sources.push({ident:s.ident,name:v});}
+  else{rn.set(s.name,s.name);sources.push({ident:s.ident,name:s.name});}}
+ for(const [id,v] of shown)if(!done.has(id)&&v)sources.push({ident:id,name:v});
+ const rules=(ru.rules||[]).map(r=>({pgn:r.pgn,disc:r.disc,mode:r.mode,sources:r.sources.map(n=>rn.has(n)?rn.get(n):n).filter(Boolean)}));
+ return {sources:sources,rules:rules};}
+async function saveSrc(){try{const ru=await jget('/api/rules');
+ const shown=new Map();document.querySelectorAll('#src_body input[data-ident]').forEach(i=>{shown.set(i.dataset.ident,i.value.trim());});
+ const mg=mergeSrcNames(ru,shown),sources=mg.sources,rules=mg.rules;
+ const igs=[];document.querySelectorAll('#src_body input.ig:checked').forEach(i=>igs.push(+i.dataset.src));
+ const ignore={src:igs,pgn:(ru.ignore&&ru.ignore.pgn)||[]};
+ const res=await fetch('/api/config',{method:'POST',headers:{'X-N2K-Mux':'1'},body:genIni(ru.talker,sources,rules,ignore,ru.rates,ru.no_n2k,ru.no_0183,ru.talkers,ru.sentences)});const d=await res.json();
+ d.ok?smsg(T('names_saved'),'ok'):smsg(T('rej_line')+(d.line||'?')+' : '+(d.err||''),'err');
+ if(d.ok)setTimeout(renderSources,2500);
+}catch(e){smsg(T('err_pfx')+e,'err');}}
+function bar(p){p=Math.max(0,Math.min(100,p));return '<span class=bar><i style=\'width:'+p+'%\'></i></span> '+H(1,p)+'%';}
+async function updateLoad(){if(!ARB)return;try{const d=await jget('/api/stats');
+ const m={},mt={};for(const p of (d.pgns||[])){m[p.pgn]=p.hz;mt[p.pgn]=p.total;}
+ // last_msg_age_s : publié par le daemon (horodatage du dernier message reçu).
+ // Un débit nul ne dit PAS si la chaîne est morte ou simplement calme ; l'âge, si.
+ const age=(d.last_msg_age_s===undefined)?-1:d.last_msg_age_s;
+ const dead=(age<0)?T('stale_never'):((age>10)?(T('stale')+' '+H(0,age)+' s'):'');
+ $('#arb_load').innerHTML=(dead?'<span class=dead>'+dead+'</span> &nbsp; ':'')+'Bus N2K '+bar(d.bus_load_pct)+' ('+(d.measured?T('measured'):T('estimated'))+') &nbsp; 0183 '+bar(d.out_load_pct)+' &nbsp;<small>'+H(1,d.frames_per_s)+' '+T('frames_s')+' · '+H(1,d.out_sent_per_s)+' '+T('sent_s')+'</small>';
+ for(let i=0;i<ARB.units.length;i++){const pg=ARB.units[i].pgn;
+  const c=$('#ld'+i);if(c){const hz=m[pg];c.innerHTML=hz?(H(1,hz)+'<small> Hz</small>'):'';}
+  const tc=$('#tot'+i);if(tc){const tt=mt[pg];tc.textContent=tt?tt:'';}}
+}catch(e){}}
+const PGNNAME={129025:'Position',129026:'COG/SOG',129029:'Position GNSS',129539:'DOP',129540:'Satellites',126992:'Heure',127250:'Cap',127251:'Giration',127257:'Attitude',130306:'Vent',127245:'Barre',129291:'Courant',128259:'Vitesse surface',128267:'Profondeur',128275:'Loch',130316:'Température',130314:'Pression',129038:'AIS pos A',129039:'AIS pos B',129040:'AIS pos B',129041:'AIS AtoN',129794:'AIS statique A',129809:'AIS statique 24A',129810:'AIS statique 24B',60928:'ISO Address Claim',126996:'Product Info',126993:'Heartbeat',59904:'ISO Request'};
+const PGNNAME_EN={129029:'GNSS position',126992:'Time',127250:'Heading',127251:'Rate of turn',130306:'Wind',127245:'Rudder',129291:'Current',128259:'Water speed',128267:'Depth',128275:'Log',130316:'Temperature',130314:'Pressure',129794:'AIS static A',129809:'AIS static 24A',129810:'AIS static 24B'};
+function pgnName(p){return (lang==='en'?(PGNNAME_EN[p]||PGNNAME[p]):PGNNAME[p])||'';}
+const ST={accept:['émis','sent','bok'],reject_priority:['supplanté','superseded','blo'],not_in_rule:['hors-règle','not in rule','bnu'],no_rule:['non réglé','no rule','bnu'],unconfigured:['non configuré','unconfigured','bnu'],unknown_src:['identité ?','identity?','bnu'],ignored:['ignoré','ignored','bnu']};
+const PGN2SENT={129025:['GLL'],129026:['VTG'],129029:['GGA','RMC'],129539:['GSA'],129540:['GSV'],126992:['ZDA'],127250:['HDG','HDM','HDT'],127251:['ROT'],127257:['XDR'],130306:['MWV','MWD'],127245:['RSA'],129291:['VDR'],128259:['VHW'],128267:['DPT'],128275:['VLW'],130316:['MTW','MDA'],130314:['MDA']};
+const AISPGN=[129038,129039,129040,129041,129793,129794,129795,129796,129797,129798,129801,129802,129809,129810];
+// Modes qui ont un EFFET pour ce PGN (cf. config_mode_effective côté C) :
+// min = profondeur, max = loch, fusion = AIS. Un mode déjà présent dans la
+// config mais sans effet reste affiché, marqué « (= priority) ».
+function modesOf(p){const m=['priority'];if(p===128267)m.push('min');if(p===128275)m.push('max');if(AISPGN.indexOf(p)>=0)m.push('fusion');return m}
+function has0183(p){return PGN2SENT[p]!==undefined||AISPGN.indexOf(p)>=0}
+function typesOf(p){return PGN2SENT[p]||(AISPGN.indexOf(p)>=0?['VDM']:[])}
+let ARB=null;
+function akey(p,d){return p+'|'+(d||'')}
+function nameOf(id){const s=(ARB.sources||[]).find(x=>x.ident===id);return s?s.name:''}
+function rateOf(t){const r=(ARB.rates||[]).find(x=>x.type===t);return r?r.ms:''}
+function setRate(t,ms){const a=ARB.rates,i=a.findIndex(x=>x.type===t);
+ if(ms>0){if(i>=0)a[i].ms=ms;else a.push({type:t,ms:ms});}else if(i>=0)a.splice(i,1);}
+function setInt(ui,val){const u=ARB.units[ui],v=parseInt(val,10)||0;u.o183ms=v||'';
+ (PGN2SENT[u.pgn]||[]).forEach(t=>setRate(t,v));}
+function amsg(t,cls){const m=$('#arb_msg');m.textContent=t;m.className=t?(cls||'ok'):'';}
+async function loadArb(){try{
+ const r=await Promise.all([jget('/api/busmap'),jget('/api/rules')]);const bm=r[0],ru=r[1];
+ const rmap={};for(const x of (ru.rules||[]))rmap[akey(x.pgn,x.disc)]=x;
+ ARB={talker:ru.talker||'II',sources:ru.sources||[],rates:ru.rates||[],ignore:ru.ignore||{src:[],pgn:[]},units:[]};
+ const seen={};
+ for(const u of (bm.units||[])){const k=akey(u.pgn,u.disc);seen[k]=1;const x=rmap[k];
+  ARB.units.push({pgn:u.pgn,disc:u.disc,mode:x?x.mode:'priority',sel:x?x.sources.slice():[],obs:u.sources.slice()});}
+ for(const x of (ru.rules||[])){const k=akey(x.pgn,x.disc);if(!seen[k]){ARB.units.push({pgn:x.pgn,disc:x.disc,mode:x.mode,sel:x.sources.slice(),obs:[]});}}
+ const ig=(ru.ignore&&ru.ignore.pgn)||[];
+ for(const p of ig){const k=akey(p,'');if(!seen[k]){seen[k]=1;ARB.units.push({pgn:p,disc:'',mode:'priority',sel:[],obs:[]});}}
+ ARB.units.sort((a,b)=>a.pgn-b.pgn||(a.disc||'').localeCompare(b.disc||''));
+ const nn=ru.no_n2k||[],no=ru.no_0183||[],tkm={},sm={};
+ for(const t of (ru.talkers||[]))tkm[t.pgn]=t.tk;for(const s of (ru.sentences||[]))sm[s.pgn]=s.types;
+ for(const u of ARB.units){u.seen=u.obs.length>0;u.n2k=nn.indexOf(u.pgn)<0;u.types=typesOf(u.pgn);u.mappable=u.types.length>0;
+  const off=no.indexOf(u.pgn)>=0;u.on={};u.types.forEach(t=>{u.on[t]=!off&&(sm[u.pgn]===undefined||sm[u.pgn].indexOf(t)>=0);});
+  u.hasRate=PGN2SENT[u.pgn]!==undefined;u.o183ms=u.hasRate?rateOf(PGN2SENT[u.pgn][0]):'';u.tk=tkm[u.pgn]||'';u.ign=ig.indexOf(u.pgn)>=0;}
+ amsg('');drawArb();updateLoad();
+}catch(e){$('#arb_body').innerHTML='<p><small>'+T('na_bm')+'</small></p>';}}
+function drawArb(){const dtk=ARB.talker||'II';let h='<table class=arb><tr>'
+  +'<th title="'+esc(T('t_pgn'))+'">PGN</th>'
+  +'<th title="'+esc(T('t_mode'))+'">'+T('a_mode')+'</th>'
+  +'<th class=c title="'+esc(T('t_n2k'))+'">N2K</th>'
+  +'<th class=c title="'+esc(T('t_talker'))+'">'+T('a_talker')+'</th>'
+  +'<th class=c title="'+esc(T('t_sent'))+'">'+T('a_sent')+'</th>'
+  +'<th class=c title="'+esc(T('t_ms'))+'">'+T('a_ms')+'</th>'
+  +'<th class=srccol title="'+esc(T('t_sources'))+'">'+T('a_sources')+' <small>'+T('a_sub')+'</small></th>'
+  +'<th class=c title="'+esc(T('t_total'))+'">'+T('a_total')+'</th>'
+  +'<th class=c title="'+esc(T('t_hz'))+'">'+T('a_hz')+'</th>'
+  +'</tr>';
+ const showU=$('#arb_unseen')&&$('#arb_unseen').checked;let shown=0;
+ for(let ui=0;ui<ARB.units.length;ui++){const u=ARB.units[ui];if(!showU&&!u.seen)continue;shown++;
+  const cand=[];const add=n=>{if(n&&cand.indexOf(n)<0)cand.push(n)};
+  u.sel.forEach(add);u.obs.forEach(o=>{const nm=o.name||nameOf(o.ident);if(nm)add(nm)});u.cand=cand;
+  h+='<tr'+(u.ign?' class=ign':'')+'><td>'+u.pgn+(u.disc?' /'+esc(u.disc):'')+'<br><small>'+pgnName(u.pgn)+'</small>'
+    +'<br><label class=sl title="'+esc(T('t_ign'))+'"><input type=checkbox data-act=ign data-u='+ui+(u.ign?' checked':'')+'>'+T('ignore_lbl')+'</label></td>';
+  const ml=modesOf(u.pgn);if(ml.indexOf(u.mode)<0)ml.push(u.mode);
+  h+='<td><select data-act=mode data-u='+ui+'>'+ml.map(m=>'<option value='+m+(u.mode===m?' selected':'')+'>'+m+(modesOf(u.pgn).indexOf(m)<0?' (= priority)':'')+'</option>').join('')+'</select></td>';
+  h+='<td class=c><input type=checkbox data-act=n2k data-u='+ui+(u.n2k?' checked':'')+'></td>';
+  h+='<td class=c>'+(u.hasRate?('<input class=ri style="width:3.2em;text-align:center" maxlength=2 data-act=tk data-u='+ui+' value="'+esc(u.tk||'')+'" placeholder="'+esc(dtk)+'">'):'<small>—</small>')+'</td>';
+  h+='<td class=c>'+(u.types.length?u.types.map(t=>'<label class=sl><input type=checkbox data-act=o183 data-u='+ui+' data-ty='+t+(u.on[t]?' checked':'')+'>'+t+'</label>').join(''):'<small>—</small>')+'</td>';
+  h+='<td class=c>'+(u.hasRate?('<input class=ri type=number min=0 data-act=int data-u='+ui+' value='+(u.o183ms||'')+'>'):'<small>—</small>')+'</td>';
+  h+='<td class=srccol>';
+  cand.forEach((nm,ci)=>{const si=u.sel.indexOf(nm);const o=u.obs.find(x=>(x.name||nameOf(x.ident))===nm)||{};const st=ST[o.status];const slab=st?(lang==='en'?st[1]:st[0]):'';const scl=st?st[2]:'bnu';
+   h+='<span class=chip><input type=checkbox data-act=tog data-u='+ui+' data-ci='+ci+(si>=0?' checked':'')+'>'
+     +'<span class='+(o.alive?'dot':'dotoff')+'>●</span>'+esc(nm)
+     +(si>=0?(' <button class=ob data-act=mv data-u='+ui+' data-i='+si+' data-d=-1>◀</button><button class=ob data-act=mv data-u='+ui+' data-i='+si+' data-d=1>▶</button>'):'')
+     +((slab&&o.status&&o.status!=='accept')?(' <span class='+scl+'>'+slab+'</span>'):'')+'</span>';});
+  u.obs.filter(o=>!(o.name||nameOf(o.ident))).forEach(o=>{h+='<span class=chip><small>src '+o.src+' '+esc(o.ident||'')+' — '+T('to_name')+'</small></span>';});
+  if(!cand.length&&!u.obs.length)h+='<small>—</small>';
+  h+='</td><td class=c id=tot'+ui+'></td><td class=c id=ld'+ui+'></td></tr>';}
+ h+='</table>';if(!shown)h+='<p style="margin:.4em"><small>'+T('arb_none')+'</small></p>';$('#arb_body').innerHTML='<div class=card>'+h+'</div>';}
+$('#arb_body').addEventListener('change',e=>{const t=e.target,u=+t.dataset.u;
+ if(t.dataset.act==='tog'){const nm=ARB.units[u].cand[+t.dataset.ci],s=ARB.units[u].sel,i=s.indexOf(nm);if(i>=0)s.splice(i,1);else s.push(nm);drawArb();}
+ else if(t.dataset.act==='mode'){ARB.units[u].mode=t.value;}
+ else if(t.dataset.act==='n2k'){ARB.units[u].n2k=t.checked;}
+ else if(t.dataset.act==='o183'){ARB.units[u].on[t.dataset.ty]=t.checked;}
+ else if(t.dataset.act==='int'){setInt(u,t.value);}
+ else if(t.dataset.act==='tk'){ARB.units[u].tk=(t.value||'').trim().toUpperCase();}
+ else if(t.dataset.act==='ign'){ARB.units[u].ign=t.checked;drawArb();}});
+$('#arb_body').addEventListener('click',e=>{const t=e.target;if(t.dataset.act!=='mv')return;const u=+t.dataset.u,i=+t.dataset.i,d=+t.dataset.d,s=ARB.units[u].sel,j=i+d;if(j<0||j>=s.length)return;const x=s[i];s[i]=s[j];s[j]=x;drawArb();});
+function genIni(talker,sources,rules,ignore,rates,no_n2k,no_0183,talkers,sentences){let o='[output]\ntalker = '+(talker||'II')+'\n';
+ if(no_n2k&&no_n2k.length)o+='no_n2k = '+no_n2k.join(', ')+'\n';
+ if(no_0183&&no_0183.length)o+='no_0183 = '+no_0183.join(', ')+'\n';
+ o+='\n[sources]\n';
+ for(const s of (sources||[]))if(s.name)o+=s.name+' = '+s.ident+'\n';
+ o+='\n[priority]\n';
+ for(const r of (rules||[])){if(!r.sources||!r.sources.length)continue;const p=(r.mode&&r.mode!=='priority')?r.mode+': ':'';o+=r.pgn+(r.disc?'/'+r.disc:'')+' = '+p+r.sources.join(', ')+'\n';}
+ o+='\n[ignore]\n';if(ignore&&ignore.src&&ignore.src.length)o+='src = '+ignore.src.join(', ')+'\n';if(ignore&&ignore.pgn&&ignore.pgn.length)o+='pgn = '+ignore.pgn.join(', ')+'\n';
+ o+='\n[rate]\n';for(const x of (rates||[]))o+=x.type+' = '+x.ms+'\n';
+ if(talkers&&talkers.length){o+='\n[talker]\n';for(const t of talkers)o+=t.pgn+' = '+t.tk+'\n';}
+ if(sentences&&sentences.length){o+='\n[sentence]\n';for(const s of sentences)o+=s.pgn+' = '+s.types.join(', ')+'\n';}
+ return o;}
+$('#arb_save').onclick=async()=>{const rules=ARB.units.filter(u=>u.sel.length).map(u=>({pgn:u.pgn,disc:u.disc,mode:u.mode,sources:u.sel}));
+ const noN=ARB.units.filter(u=>!u.n2k).map(u=>u.pgn),noO=[],sents=[];
+ for(const u of ARB.units){if(!u.types.length)continue;const on=u.types.filter(t=>u.on[t]);
+  if(!on.length)noO.push(u.pgn);else if(on.length<u.types.length)sents.push({pgn:u.pgn,types:on});}
+ const tks=ARB.units.filter(u=>u.tk&&u.tk!==(ARB.talker||'II')).map(u=>({pgn:u.pgn,tk:u.tk}));
+ const ip=[];for(const u of ARB.units)if(u.ign&&ip.indexOf(u.pgn)<0)ip.push(u.pgn);
+ const ign={src:(ARB.ignore&&ARB.ignore.src)||[],pgn:ip};
+ const r=await fetch('/api/config',{method:'POST',headers:{'X-N2K-Mux':'1'},body:genIni(ARB.talker,ARB.sources,rules,ign,ARB.rates,noN,noO,tks,sents)});const d=await r.json();
+ d.ok?amsg(T('arb_saved'),'ok'):amsg(T('rej_line')+(d.line||'?')+' : '+(d.err||''),'err');if(d.ok)setTimeout(loadArb,2500);};
+$('#arb_reload').onclick=loadArb;
+$('#arb_unseen').checked=localStorage.getItem('arb_unseen')==='1';
+$('#arb_unseen').onchange=e=>{localStorage.setItem('arb_unseen',e.target.checked?'1':'');if(ARB)drawArb();};
+$('#src_save').onclick=saveSrc;$('#src_reload').onclick=renderSources;
+// --- Simulateur ------------------------------------------------------------
+// Six entrées (cap, vitesse surface, courant, vent vrai). Route/vitesse fond,
+// TWA, AWA et AWS sont CALCULÉS par n2k-sim, qui les republie dans son fichier
+// d'état — c'est ce qu'affiche le tableau « valeurs déduites ». En plus : un
+// vent aléatoire par séquences, et une vitesse surface tirée d'une polaire.
+const SIMF={hdg:[0,359,1,'sim_dir'],stw:[0,20,0.1,'sim_kn'],
+            set:[0,359,1,'sim_dir'],drift:[0,6,0.1,'sim_kn'],
+            twd:[0,359,1,'sim_dir'],tws:[0,60,0.5,'sim_kn']};
+const SIMDEF={hdg:90,stw:6,set:120,drift:1,twd:225,tws:17};
+// Grandeurs affichées : les six réglages PUIS les valeurs qui en découlent.
+const SIMST=['hdg','stw','cog','sog','set','drift','twd','tws','twa','awa','aws','twa_w','tws_w','twd_base','tws_base'];
+const SIMUNIT={stw:1,sog:1,drift:1,tws:1,aws:1,tws_w:1,tws_base:1};
+// Réglages de l'aléa : [min, max, pas, unité].
+const SIMR={tws_var:[0,20,1,'sim_pct'],twd_var:[0,90,1,'sim_dir'],wind_period:[1,60,1,'sim_min']};
+let SIM=null,simTimer=null,POLARS=null,simSwitchAt=0;
+// smsg() appartient à l'onglet Sources : ne pas réutiliser ce nom ici.
+function simsg(t,cls){const m=$('#sim_msg');m.textContent=t;m.className=t?(cls||'ok'):'';}
+// Bascule de CHAÎNE (commandes configurées) : la case montre si le simulateur
+// tourne vraiment. Sinon elle ne fait que le rendre muet : elle montre enabled.
+function simChain(){return !!(SIM&&SIM.can_start&&SIM.can_stop);}
+function simOn(){return simChain()?!!SIM.running:!!SIM.enabled;}
+function simStatus(){if(!simChain())return SIM.can_start?'':T('sim_nostart');
+ return T(SIM.running?'sim_run_on':'sim_run_off');}
+// Pendant une bascule, l'état réel met quelques secondes à suivre : on ne
+// remet pas la case à l'ancien état sous la main de l'utilisateur.
+const SIM_SWITCH_MS=15000;
+function simSwitching(){return Date.now()-simSwitchAt<SIM_SWITCH_MS;}
+async function loadSim(){try{SIM=await jget('/api/sim');}catch(e){$('#sim_body').innerHTML='<small>'+T('sim_na')+'</small>';return;}
+ // Les réglages s'affichent TOUT DE SUITE ; la liste des polaires, qui lit
+ // chaque fichier du dossier (lent sur carte SD), complète le menu ensuite.
+ // Une erreur de rendu ne doit pas laisser l'onglet muet sur « … » : on l'affiche.
+ try{$('#sim_on').checked=simOn();drawSim();drawState();}
+ catch(e){simsg(T('err_pfx')+e+(e&&e.stack?' @ '+e.stack.split('\n')[0]:''),'err');return;}
+ simsg(simStatus(),'ok');
+ try{POLARS=await jget('/api/polars');}catch(e){POLARS={found:false,dir:'',polars:[]};}
+ fillPolars();}
+// Options du menu des polaires. Tant que la liste n'est pas arrivée, on montre
+// au moins la polaire déjà choisie, pour ne pas la perdre à l'enregistrement.
+function polarOptions(){const P=POLARS||{polars:SIM.polar?[{name:SIM.polar,ok:true}]:[]};
+ let o='<option value="">'+T('sim_polar_none')+'</option>';
+ for(const x of P.polars){const lab=esc(x.name)+(x.ok?'':' ('+T('sim_polar_bad')+')');
+  o+='<option value="'+esc(x.name)+'"'+(x.ok?'':' disabled')+(x.name===SIM.polar?' selected':'')+'>'+lab+'</option>';}
+ return o;}
+function polarDirNote(){const P=POLARS;if(!P)return '';
+ return T('sim_polar_dir')+'<code>'+esc(P.dir||'')+'</code>'+(P.found?'':' — '+T('sim_polar_nodir'))+'<br>';}
+function fillPolars(){const sel=$('#sim_polar');if(!sel)return;
+ const cur=sel.value;sel.innerHTML=polarOptions();if(cur)sel.value=cur;
+ const n=$('#sim_polar_note');if(n)n.innerHTML=polarDirNote()+T('sim_polar_help');simLock();}
+// Ligne de réglage de l'aléa : curseur + champ, sans case « auto ».
+function simRRow(k){const f=SIMR[k],cur=SIM[k];
+ return '<tr><td style="min-width:13em">'+T('sim_'+k)+'</td>'
+  +'<td style="width:40%"><input type=range id=sr_'+k+' min='+f[0]+' max='+f[1]+' step='+f[2]+' value='+cur+' style="width:100%"></td>'
+  +'<td class=n><input class=ri id=sn_'+k+' type=number min='+f[0]+' max='+f[1]+' step='+f[2]+' value='+cur+'> <small>'+T(f[3])+'</small></td><td></td></tr>';}
+// En auto, le curseur montre le centre de la variation (dernière valeur réglée),
+// pas une valeur par défaut : recocher « auto » ne fait plus sauter le réglage.
+function simRow(k){const f=SIMF[k],v=SIM[k],auto=(v===null||v===undefined),
+ cur=auto?((SIM[k+'_c']!==undefined&&SIM[k+'_c']!==null)?SIM[k+'_c']:SIMDEF[k]):v;
+ return '<tr><td style="min-width:13em">'+T('sim_'+k)+'</td>'
+  +'<td style="width:40%"><input type=range id=sr_'+k+' min='+f[0]+' max='+f[1]+' step='+f[2]+' value='+cur+(auto?' disabled':'')+' style="width:100%"></td>'
+  +'<td class=n><input class=ri id=sn_'+k+' type=number min='+f[0]+' max='+f[1]+' step='+f[2]+' value='+cur+(auto?' disabled':'')+'> <small>'+T(f[3])+'</small></td>'
+  +'<td class=c><label class=sl><input type=checkbox id=sa_'+k+(auto?' checked':'')+'> '+T('sim_auto')+'</label></td></tr>';}
+function drawSim(){let h='<table><tr><th colspan=4>'+T('sim_mob')+'</th></tr>'
+ +'<tr><td colspan=2><button id=sim_mob1 class="btn mob"></button> '
+ +'<button id=sim_mob2 class="btn mob"></button></td>'
+ +'<td colspan=2 id=sim_mob_pos></td></tr>'
+ +'<tr><td colspan=4><small>'+T('sim_mob_help')+'</small></td></tr>';
+ h+='<tr><th colspan=4>'+T('sim_boat')+'</th></tr>';
+ h+=simRow('hdg')+simRow('stw');
+ h+='<tr><th colspan=4>'+T('sim_cur')+'</th></tr>'+simRow('set')+simRow('drift');
+ h+='<tr><th colspan=4>'+T('sim_wind')+'</th></tr>'+simRow('twd')+simRow('tws');
+ // vent aléatoire
+ h+='<tr><th colspan=4><label class=sl><input type=checkbox id=sim_wr'+(SIM.wind_random?' checked':'')+'> '+T('sim_random')+'</label></th></tr>';
+ h+=simRRow('tws_var')+simRRow('twd_var')+simRRow('wind_period');
+ h+='<tr><td colspan=4><small>'+T('sim_random_help')+'</small></td></tr>';
+ // polaire
+ h+='<tr><th colspan=4>'+T('sim_polar_t')+'</th></tr>';
+ h+='<tr><td colspan=2><select id=sim_polar style="width:100%">'+polarOptions()+'</select></td>'
+  +'<td colspan=2><label class=sl><input type=checkbox id=sim_sp'+(SIM.stw_polar?' checked':'')+'> '+T('sim_stw_polar')+'</label></td></tr>';
+ h+='<tr><td colspan=4><small id=sim_polar_note>'+polarDirNote()+T('sim_polar_help')+'</small></td></tr>';
+ h+='</table>';$('#sim_body').innerHTML=h;
+ for(const k in SIMF){const r=$('#sr_'+k),nb=$('#sn_'+k),au=$('#sa_'+k);
+  r.oninput=()=>{nb.value=r.value;pushSim();};
+  nb.oninput=()=>{r.value=nb.value;pushSim();};
+  // Décocher « auto » repart de la valeur COURANTE (état publié), pas du centre
+  // d'avant : en pilote au vent, le cap a pu tourner de 40° depuis.
+  au.onchange=()=>{const st=(SIM&&SIM.state)||{};
+   if(!au.checked&&typeof st[k]==='number'){r.value=nb.value=Math.round(st[k]*10)/10;}
+   r.disabled=nb.disabled=au.checked;simLock();pushSim();};}
+ for(const k in SIMR){const r=$('#sr_'+k),nb=$('#sn_'+k);
+  r.oninput=()=>{nb.value=r.value;pushSim();};
+  nb.oninput=()=>{r.value=nb.value;pushSim();};}
+ $('#sim_mob1').onclick=()=>{SIM.mob=(SIM.mob===1)?0:1;drawMob();pushSim();};
+ $('#sim_mob2').onclick=()=>{SIM.mob=(SIM.mob===2)?0:2;drawMob();pushSim();};
+ $('#sim_wr').onchange=()=>{simLock();pushSim();};
+ $('#sim_sp').onchange=()=>{simLock();pushSim();};
+ $('#sim_polar').onchange=()=>{if(!$('#sim_polar').value)$('#sim_sp').checked=false;simLock();pushSim();};
+ simLock();drawMob();}
+// Deux scénarios : 1 = bouton du bord (127233 seul), 2 = balise AIS-MOB
+// (129038 seul). Le bouton actif devient « Annuler ». La position affichée est
+// celle FIGÉE par le simulateur : le bateau continue, le point reste en place.
+function drawMob(){const b1=$('#sim_mob1'),b2=$('#sim_mob2');if(!b1||!b2)return;
+ const m=(SIM&&SIM.mob)|0;
+ b1.textContent=T(m===1?'sim_mob_stop':'sim_mob_b1');b1.classList.toggle('on',m===1);
+ b2.textContent=T(m===2?'sim_mob_stop':'sim_mob_b2');b2.classList.toggle('on',m===2);
+ const st=(SIM&&SIM.state)||{},p=$('#sim_mob_pos');if(!p)return;
+ if(!(m&&st.mob)){p.innerHTML='';return;}
+ let x='<b class=err>'+T(m===2?'sim_mob_on2':'sim_mob_on1')+'</b><br><small>'
+  +T('sim_mob_pos')+H(5,st.mob_lat)+'° '+H(5,st.mob_lon)+'°</small>';
+ if(!st.mob_fix)x+='<br><small class=err>'+T('sim_mob_nofix')
+  +' (~'+Math.round(st.mob_fix_s||0)+' s)</small>';
+ p.innerHTML=x;}
+// Grise ce qui ne pilote plus rien : la STW quand la polaire la calcule, les
+// réglages d'aléa quand l'aléa est coupé.
+function simLock(){const sp=$('#sim_sp').checked&&!!$('#sim_polar').value;
+ $('#sim_sp').disabled=!$('#sim_polar').value;
+ const stwAuto=$('#sa_stw').checked;$('#sr_stw').disabled=$('#sn_stw').disabled=sp||stwAuto;$('#sa_stw').disabled=sp;
+ const wr=$('#sim_wr').checked;for(const k in SIMR)$('#sr_'+k).disabled=$('#sn_'+k).disabled=!wr;}
+// Tableau des valeurs déduites, relu dans l'état publié par le simulateur.
+function drawState(){drawMob();const st=(SIM&&SIM.state)||{};
+ if(!Object.keys(st).length){$('#sim_state').innerHTML='<small>'+T('sim_nostate')+'</small>';return;}
+ let h='<table>';
+ for(const k of SIMST){if(st[k]===undefined)continue;
+  // TWD/TWS de base : utiles seulement quand l'aléa tourne.
+  if((k==='twd_base'||k==='tws_base')&&!st.wind_random)continue;
+  // Étiquette : « polaire » pour la STW calculée, « aléatoire » pour le vent
+  // qui varie, « réglé » pour une entrée fixée, sinon « déduit ».
+  let lbl='sim_calc',cls='bok';const ha=$('#sa_hdg'),hdgAuto=ha?ha.checked:SIM.hdg===null;
+  if(k==='stw'&&st.stw_polar){lbl='sim_polar_lbl';}
+  // Cap en auto = pilote au vent : le cap suit le vent, le TWA est tenu.
+  else if(k==='hdg'&&hdgAuto){lbl='sim_wpilot_lbl';cls='blo';}
+  else if(k==='twa'&&hdgAuto){lbl='sim_held_lbl';cls='bnu';}
+  else if((k==='twd'||k==='tws')&&st.wind_random){lbl='sim_rand_lbl';cls='blo';}
+  else if(k==='twd_base'||k==='tws_base'){const b=k.slice(0,3);if(SIM[b]!==null&&SIM[b]!==undefined){lbl='sim_set_lbl';cls='bnu';}}
+  else if(SIMF[k]!==undefined&&SIM[k]!==null&&SIM[k]!==undefined){lbl='sim_set_lbl';cls='bnu';}
+  // Angles à l'étrave (TWA, AWA, TWA eau) : lecture marine, 0 à 180° + bord.
+  // Le simulateur et les sorties NMEA gardent 0-360, imposé par les normes.
+  let val=H(SIMUNIT[k]?2:1,st[k]),unit=T(SIMUNIT[k]?'sim_kn':'sim_dir');
+  if(k==='twa'||k==='awa'||k==='twa_w'){const a=((st[k]%360)+360)%360,port=a>180,m=port?360-a:a;
+   val=H(1,m);unit=T('sim_dir')+((m>0.05&&m<179.95)?' '+T(port?'sim_port':'sim_stbd'):'');}
+  h+='<tr><td>'+T('sim_'+k)+'</td><td class=n>'+val
+   +' <small>'+unit+'</small></td>'
+   +'<td><small class='+cls+'>'+T(lbl)+'</small></td></tr>';}
+ h+='</table>';$('#sim_state').innerHTML=h;}
+function simBody(){let t='enabled = '+($('#sim_on').checked?1:0)+'\n';
+ for(const k in SIMF)
+  t+=k+' = '+($('#sa_'+k).checked?'auto '+$('#sn_'+k).value:$('#sn_'+k).value)+'\n';
+ t+='wind_random = '+($('#sim_wr').checked?1:0)+'\n';
+ t+='mob = '+((SIM&&SIM.mob)|0)+'\n';
+ for(const k in SIMR)t+=k+' = '+$('#sn_'+k).value+'\n';
+ const pol=$('#sim_polar').value;
+ t+='stw_polar = '+($('#sim_sp').checked&&pol?1:0)+'\n';
+ if(pol)t+='polar = '+pol+'\n';
+ return t;}
+// Un geste de curseur produit beaucoup d'événements : on n'écrit qu'une fois
+// la main relâchée (250 ms sans changement).
+function pushSim(){clearTimeout(simTimer);simTimer=setTimeout(sendSim,250);}
+async function sendSim(){try{const r=await fetch('/api/sim',{method:'POST',headers:{'X-N2K-Mux':'1'},body:simBody()});
+  const d=await r.json();
+  if(!d.ok){simsg(T('err_pfx')+(d.err||''),'err');return;}
+  if(d.cmd<0){simsg(T('sim_cmd_err'),'err');simSwitchAt=0;return;}
+  if(d.cmd>0){simsg(T(d.enabled?'sim_go_sim':'sim_go_real'),'ok');return;}
+  simsg(simChain()?simStatus():(SIM&&SIM.can_start)?T('sim_saved'):T('sim_nostart'),'ok');
+ }catch(e){simsg(T('err_pfx')+e,'err');}}
+// Rafraîchit l'état déduit sans toucher aux champs en cours d'édition ; la case
+// suit l'état réel de la chaîne, sauf pendant une bascule en cours.
+async function refreshState(){try{const d=await jget('/api/sim');if(!SIM)return;
+ SIM.state=d.state;drawState();
+ if(simChain()&&!simSwitching()){const was=SIM.running;SIM.running=d.running;
+  $('#sim_on').checked=simOn();if(was!==d.running)simsg(simStatus(),'ok');}
+ }catch(e){}}
+$('#sim_on').onchange=()=>{simSwitchAt=Date.now();pushSim();};$('#sim_reload').onclick=loadSim;
+function tick(){$('#clock').textContent=new Date().toLocaleTimeString();
+ if($('#arbitrage').classList.contains('on'))updateLoad();
+ if($('#sim').classList.contains('on'))refreshState();}
+function applyTheme(){document.body.classList.toggle('light',theme==='light');$('#theme').textContent=theme==='dark'?'☀':'🌙';}
+function applyLang(){$('#lang').textContent=lang==='fr'?'EN':'FR';applyI18n();
+ if($('#arbitrage').classList.contains('on'))loadArb();
+ else if($('#sim').classList.contains('on'))loadSim();
+ else renderSources();}
+$('#lang').onclick=()=>{lang=(lang==='fr')?'en':'fr';localStorage.setItem('lang',lang);applyLang();};
+$('#theme').onclick=()=>{theme=(theme==='dark')?'light':'dark';localStorage.setItem('theme',theme);applyTheme();};
+if(window.matchMedia)matchMedia('(prefers-color-scheme: light)').addEventListener('change',e=>{
+ if(!localStorage.getItem('theme')){theme=e.matches?'light':'dark';applyTheme();}});
+applyTheme();$('#lang').textContent=lang==='fr'?'EN':'FR';applyI18n();
+// Onglet demandé par l'ancre (#sim…), sinon Sources.
+{const want=(location.hash||'').slice(1),nb=document.querySelector('nav button[data-t="'+want+'"]');
+ if(nb&&want!=='sources')nb.click();else renderSources();}
+fetch('/api/auth').then(r=>r.json()).then(a=>{$('#logout').hidden=!a.auth;}).catch(()=>{});
+$('#logout').onclick=()=>{location.href='/logout';};
+tick();setInterval(tick,3000);
+</script></body></html>

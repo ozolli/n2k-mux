@@ -10,7 +10,8 @@ object per line) and process NMEA 2000 messages.
 
 Modules (a)–(g) are implemented (parser → registry → nmea0183 → config → arbiter
 → daemon → web), plus des modules de service : `inimerge` (fusion INI sans perte
-de commentaires, utilisé par l'UI web), `polar` (polaires qtVlm + interpolation,
+de commentaires, utilisé par l'UI web), `atomicfile` (`file_replace` : écriture
+temporaire + rename, partagée par le daemon, l'UI web et le simulateur), `polar` (polaires qtVlm + interpolation,
 utilisé par le simulateur et l'UI web) et `netout`/`ydraw` (flux N2K réseau). The final binary `n2k-mux` runs the full
 pipeline and is validated live on the bench. Each module ships its own test
 harness (`test_*`). The Makefile and source comments are written incrementally
@@ -32,7 +33,34 @@ make clean      # remove build/, n2k-mux, and the test binaries
 
 Objects land in `build/`; the linked binary `test_jsonl` is written to the repo
 root. Override the compiler/flags via `make CC=clang` or `make CFLAGS=...`
-(defaults: `-O2 -Wall -Wextra -std=c11 -D_GNU_SOURCE`).
+(defaults: `-O2 -flto -ffunction-sections -fdata-sections -Wall -Wextra -std=c11
+-D_GNU_SOURCE`, LDFLAGS `-flto -Wl,--gc-sections`).
+
+**Taille du code compilé** (2026-12-14, à la demande : « réduire le code compilé
+sans ralentir ni consommer plus ») : LTO + sections + `--gc-sections` éliminent le
+code mort à l'édition de liens, à vitesse égale. `-Os` gagnait davantage mais
+rendait n2k-mux 20 % plus lent (900 000 messages : 2,0 s contre 1,68 s de CPU) :
+REFUSÉ. `make install` strippe les binaires installés (`install -s`), ceux du
+dépôt gardent leurs symboles. Tout changement du chemin critique du daemon se
+mesure (`samples/n2k-sim.jsonl` répété 20 000 fois, CPU via rusage) et se
+vérifie par une sortie 0183 IDENTIQUE octet pour octet (config sans `[rate]`,
+dont le limiteur dépend de l'horloge). Résultat : code (text) des cinq binaires
+232 628 → 176 636 octets (−24 %), binaires installés 315 712 → 229 600 (−27 %).
+Un objectif de −40 % n'est PAS atteignable sans ralentir : le reste du code est
+de la logique, pas de la redondance.
+
+**CPU du daemon** (même jour, même banc de mesure) : 1,66 s → 0,78 s (−53 %), sortie
+identique. Le profil (gprof statique, libc comprise) montrait la moitié du temps
+dans memset/memcpy : `jsonl_parse` remettait à zéro les 49 Ko du message à chaque
+ligne (désormais : en-têtes seulement, champs écrits EN PLACE, rien n'est lu
+au-delà de n_fields/n_list), et `lr_line` décalait le tampon de 64 Ko après
+chaque ligne (désormais : lecture en place, reliquat ramené en tête seulement
+avant un read). Puis un write() par message : la sortie n'est plus vidée qu'au
+moment où aucune ligne complète n'attend, juste avant de dormir (même latence,
+rafale en un seul write, moins de réveils de kplex). Le mapper écrit chaque
+phrase directement dans sa case de sortie (`map_out_t.s[]` = `nmea_t`, longueur
+connue, plus de recopie ni de strlen). n2k-filter et ydraw-bridge tentaient un
+accept() à CHAQUE trame : `netout_accept_tick` le limite à 5 par seconde.
 
 Run the parser test harness by piping JSONL into it (it reads stdin):
 
@@ -335,8 +363,17 @@ complet émis par le simulateur, re-fragmenté en trames par `ydraw-bridge`) :
 **129029** (position GNSS complète), **129539** (DOP/mode de fix), **129540** (GSV
 satellites en vue), **128275** (Distance Log, 14 o.) et l'**AIS** de la balise
 MOB : **129038** (Class A position), **129809** (static msg 24A nom). Les champs
-AIS sont bit-packés (ordre N2K LSB d'abord) via un packer dédié
-(`putbits`/`putstr_fix`). Plus de cibles AIS factices (supprimées le
+AIS sont bit-packés (ordre N2K LSB d'abord).
+**UNE description par PGN, deux sorties** (2026-12-14) : chaque émetteur `e_*`
+décrit son PGN une fois, champ par champ dans l'ordre de la trame — `J()`
+fragment JSON, `B()` champ binaire au bit près (par tranches d'un octet), `N()`
+les deux — et `send()` sort la ligne JSON et/ou la trame. Avant, chaque PGN était
+écrit deux fois (fonctions `e_*` JSON et `a_*` binaires, deux ordonnanceurs) :
+code −15 %, CPU un peu plus bas (les valeurs ne sont calculées qu'une fois), et
+sorties identiques sauf la priorité JSON du 129291 (4 → 3, alignée sur la trame ;
+n2k-mux ignore la priorité). Corrigé au passage : en `--actisense-out`, la
+vitesse de roulis du 130842 sortait toujours à 0 en trame (boat_rates appelé
+deux fois au même instant). Plus de cibles AIS factices (supprimées le
 2026-11-18 : la chaîne simulée relaie l'AIS réel du bus). `--no-ais` coupe aussi l'AIS en mode `--actisense`. Les facteurs
 d'échelle et offsets de bits sont validés par aller-retour dans `analyzer -format
 YDWG02 -json` (chaîne complète) et `-format FAST -json`.
@@ -355,7 +392,11 @@ JSON parser. Key design constraints to preserve when modifying it:
   and flattens the nested `fields` object. `skip_value()` walks over anything
   unrecognized without failing the line.
 - **Tolerant by design.** Unknown keys, missing fields, and malformed sub-values
-  are skipped, not fatal. A line is considered useful (returns `true`) only if it
+  are skipped, not fatal. Every loop must MAKE PROGRESS on unexpected input
+  (`skip_junk`): a stray `]` or `}` where a key was expected made the parser spin
+  forever — daemon alive, 100 % CPU, never restarted by systemd (found by fuzzing
+  on 2026-12-14, regression test in `make test`). Only the header scalars are
+  reset per line; fields beyond `n_fields`/`n_list` are stale and never read. A line is considered useful (returns `true`) only if it
   has a `pgn` or is the canboat header line (`{"version":...}`, flagged
   `is_header`).
 - **Field value typing.** Each field is typed as `JSONL_NUM`, `JSONL_STR`,
@@ -399,7 +440,13 @@ Modules prévus (ordre d'implémentation) :
                  requête DIRIGÉE dst=<addr>, pas en broadcast).
 (c) nmea0183  — générateur de phrases 0183 + checksum
                 [FAIT, testeur ./test_nmea0183 : 0 échec, ancres + auto-cohérence]
-                noyau (nmea_begin/field_*/end, checksum XOR) + constructeurs :
+                noyau nmea_begin / nmea_add(spec, …) / nmea_end (checksum XOR) :
+                une chaîne `spec` décrit les champs, un code par champ (fN réel,
+                wN entier sur N chiffres, c caractère, =x fixe, e vide, E signé
+                E/W, a/o lat/lon, t heure, d date… cf. nmea0183.h) ; chaque
+                constructeur tient en une ligne (nmea_fmt). Virgules et caractères
+                écrits SANS vsnprintf : le formatage systématique coûtait 3,5 % de
+                CPU au daemon (mesuré). Constructeurs :
                 HDG HDT HDM VTG GLL MWV DPT MTW ROT RSA VHW VLW XDR(+attitude) MDA ZDA
                 zéro alloc (nmea_t fourni) ; champ absent = NMEA_NA (NaN) → vide ;
                 variation/déviation signées (Est +) ; talker par défaut "II".
@@ -453,7 +500,8 @@ Modules prévus (ordre d'implémentation) :
                 publications — les JSON gardaient les derniers débits non nuls et
                 l'UI web montrait une chaîne vivante alors que plus rien
                 n'arrivait. Lecture des lignes maison (lr_fill/lr_line), la stdio
-                étant incompatible avec poll. Effet de bord : SIGHUP est
+                étant incompatible avec poll ; ligne lue EN PLACE dans le tampon,
+                sortie vidée quand plus aucune ligne n'attend (cf. CPU du daemon). Effet de bord : SIGHUP est
                 désormais immédiat (poll n'est pas redémarré). throttle : table type→dernière émission ; section [rate]
                 de l'INI ; une rafale multi-phrases (pages GSV) passe en entier
                 dès l'ouverture du gate (sinon pagination cassée). Clé du throttle =
@@ -500,7 +548,9 @@ Modules prévus (ordre d'implémentation) :
                 confirmé par le test « bateau arrêté → TWA figé »). Un message COMMENCÉ est terminé (send_all : jusqu'à 5
                 attentes de 20 ms) ; un client qui reste bouché en cours de message
                 est FERMÉ plutôt que de recevoir une trame tronquée — l'envoi
-                partiel était auparavant compté comme réussi et le reste jeté. Testé et PRÊT mais PAS encore lié au daemon — réservé au
+                partiel était auparavant compté comme réussi et le reste jeté.
+                `netout_accept_tick` : accept() au plus toutes les 200 ms, pour
+                les boucles par trame (n2k-filter, ydraw-bridge). Testé et PRÊT mais PAS encore lié au daemon — réservé au
                 futur flux N2K arbité (kplex reste l'endpoint 0183 : il fusionne
                 instruments + AIS, fait UDP/multi-sorties, ce que netout ne fait pas).
                 Module ydraw (src/ydraw.{h,c}, testeur ./test_ydraw) : formateur
@@ -523,7 +573,13 @@ Modules prévus (ordre d'implémentation) :
                 make n2k-mux-web ; 0 warning ; SEULE interface de gestion).
                 [FAIT, validé bout-en-bout : endpoints + reload web→SIGHUP live]
                 Mini serveur HTTP zéro-dépendance (C11, réutilise le module
-                config) servant une SPA embarquée (HTML/CSS/JS, single quotes JS).
+                config) servant une SPA embarquée. La page est dans
+                src/web_page.html, compressée en gzip AU BUILD (gzip -9n, od →
+                build/web_page.h) et servie telle quelle avec Content-Encoding:
+                gzip : 49 Ko de page → 17 Ko dans le binaire et sur le réseau.
+                `curl --compressed` pour la lire ; make test vérifie qu'elle se
+                décompresse octet pour octet en src/web_page.html. La page de
+                connexion (LOGIN) reste une chaîne C non compressée.
                 Mono-client séquentiel (outil d'admin) ; tampons fixes, zéro alloc.
                 Endpoints : GET / (page), GET /api/sources|stats|busmap (relaie
                 les JSON du daemon), GET /api/rules (INI parsé → JSON structuré :

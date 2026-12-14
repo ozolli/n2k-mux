@@ -13,8 +13,6 @@
 #include "jsonl.h"
 #include <string.h>
 #include <stdlib.h>
-#include <stdio.h>
-#include <ctype.h>
 
 /* Avance p au-delà des espaces. */
 static const char *skip_ws(const char *p)
@@ -106,10 +104,22 @@ static const char *skip_value(const char *p)
     return p;
 }
 
+/* Saute un caractère INATTENDU là où l'on attend une clé ou un élément (un ']'
+ * ou un '}' parasite dans une ligne corrompue). skip_value n'avance pas sur un
+ * délimiteur : sans cette garantie de progression, la boucle appelante tournait
+ * sur place pour toujours, daemon vivant mais figé à 100 % de CPU. */
+static const char *skip_junk(const char *p)
+{
+    const char *q = skip_value(p);
+    return (q == p && *p) ? p + 1 : q;
+}
+
+static const char *parse_list(const char *p, jsonl_msg_t *out);
+
 /*
- * Lit une valeur de champ (dans "fields") et remplit f->type/num/str.
+ * Lit une valeur de champ et remplit f->type/num/str.
  * Gère : nombre, chaîne, objet {"value":N,"name":"S"} (name/value).
- * Les tableaux/autres objets sont stockés comme STR brute tronquée.
+ * Les tableaux et les autres objets sont sautés (champ NULL).
  * Retourne le pointeur après la valeur, ou NULL si malformé.
  */
 static const char *parse_field_value(const char *p, jsonl_field_t *f)
@@ -118,29 +128,24 @@ static const char *parse_field_value(const char *p, jsonl_field_t *f)
 
     if (*p == '"') {
         f->type = JSONL_STR;
-        const char *q = parse_string(p, f->str, sizeof f->str);
-        return q;
+        return parse_string(p, f->str, sizeof f->str);
     }
 
     if (*p == '{') {
         /* Cas name/value : on cherche "value" (num) et "name" (str). */
-        f->type = JSONL_NV;
-        f->num  = 0;
-        f->str[0] = '\0';
         const char *q = p + 1;
-        bool got_value = false, got_name = false;
+        bool got = false;
         while (*q) {
             q = skip_ws(q);
             if (*q == '}') { q++; break; }
             if (*q == ',') { q++; continue; }
-            if (*q != '"') { q = skip_value(q); if (!q) return NULL; continue; }
+            if (*q != '"') { if (!(q = skip_junk(q))) return NULL; continue; }
             char k[24];
             q = parse_string(q, k, sizeof k);
             if (!q) return NULL;
             q = skip_ws(q);
             if (*q != ':') return NULL;
-            q++;
-            q = skip_ws(q);
+            q = skip_ws(q + 1);
             if (strcmp(k, "value") == 0) {
                 /* "value" peut être un nombre OU une chaîne (ex. canboat encode
                  * les identifiants type MMSI en {"value":"227211160","key":true}).
@@ -154,142 +159,105 @@ static const char *parse_field_value(const char *p, jsonl_field_t *f)
                     f->num = strtod(q, NULL);
                     q = skip_value(q);
                 }
-                got_value = true;
+                got = true;
             } else if (strcmp(k, "name") == 0) {
                 q = parse_string(q, f->str, sizeof f->str);
-                got_name = true;
+                got = true;
             } else {
                 q = skip_value(q);
             }
             if (!q) return NULL;
         }
         /* Si pas de structure name/value reconnue, dégrader proprement. */
-        if (!got_value && !got_name) {
-            f->type = JSONL_NULL;
-        }
+        f->type = got ? JSONL_NV : JSONL_NULL;
         return q;
     }
 
-    if (*p == '[') {
-        /* tableau : non interprété, on le saute et on marque NULL. */
-        f->type = JSONL_NULL;
+    if (*p == '[')                 /* tableau : non interprété, champ NULL */
         return skip_value(p);
-    }
 
     /* nombre / true / false / null */
-    {
-        const char *start = p;
-        const char *end = p;
-        while (*end && *end != ',' && *end != '}' && *end != ']' &&
-               *end != ' ' && *end != '\t' && *end != '\r' && *end != '\n')
-            end++;
-        size_t len = (size_t)(end - start);
-        if (len == 0) { f->type = JSONL_NULL; return end; }
-
-        if ((len == 4 && strncmp(start, "null", 4) == 0)) {
-            f->type = JSONL_NULL;
-        } else if ((len == 4 && strncmp(start, "true", 4) == 0)) {
-            f->type = JSONL_NUM; f->num = 1;
-            snprintf(f->str, sizeof f->str, "true");
-        } else if ((len == 5 && strncmp(start, "false", 5) == 0)) {
-            f->type = JSONL_NUM; f->num = 0;
-            snprintf(f->str, sizeof f->str, "false");
-        } else {
-            /* nombre */
-            f->type = JSONL_NUM;
-            f->num  = strtod(start, NULL);
-            size_t n = len < sizeof f->str - 1 ? len : sizeof f->str - 1;
-            memcpy(f->str, start, n);
-            f->str[n] = '\0';
-        }
-        return end;
-    }
+    const char *end = p;
+    while (*end && *end != ',' && *end != '}' && *end != ']' &&
+           *end != ' ' && *end != '\t' && *end != '\r' && *end != '\n')
+        end++;
+    size_t len = (size_t)(end - p);
+    if (len == 0 || (len == 4 && strncmp(p, "null", 4) == 0))
+        return end;                /* champ NULL */
+    f->type = JSONL_NUM;
+    f->num  = (len == 4 && strncmp(p, "true", 4) == 0)  ? 1
+            : (len == 5 && strncmp(p, "false", 5) == 0) ? 0
+            : strtod(p, NULL);
+    size_t n = len < sizeof f->str - 1 ? len : sizeof f->str - 1;
+    memcpy(f->str, p, n);          /* texte brut : « true », « 12.5 »… */
+    f->str[n] = '\0';
+    return end;
 }
 
-/* Parse un objet {..} d'un élément de "list" en champs clé:valeur. p sur '{'. */
-static const char *parse_list_item(const char *p, jsonl_listitem_t *it)
+/* Lit un objet {"clé": valeur, …} (p sur le '{') dans f[0..cap), *n champs.
+ * Au-delà de `cap`, les champs sont lus puis oubliés. Si `m` est donné, le
+ * tableau "list" (ex. satellites du 129540) est capté dans m->list au lieu
+ * d'un champ. Chaque champ est écrit EN PLACE, sans remise à zéro du message
+ * entier ni copie : c'est ce qui coûtait le plus cher au daemon. */
+static const char *parse_object(const char *p, jsonl_field_t *f, int cap, int *n,
+                                jsonl_msg_t *m)
 {
-    it->n = 0;
-    if (*p != '{')
-        return skip_value(p);
-    p++;
-    while (*p) {
-        p = skip_ws(p);
-        if (*p == '}') { p++; break; }
-        if (*p == ',') { p++; continue; }
-        if (*p != '"') { p = skip_value(p); if (!p) return NULL; continue; }
-
-        jsonl_field_t tmp;
-        memset(&tmp, 0, sizeof tmp);
-        p = parse_string(p, tmp.key, sizeof tmp.key);
-        if (!p) return NULL;
-        p = skip_ws(p);
-        if (*p != ':') return NULL;
-        p++;
-        p = parse_field_value(p, &tmp);
-        if (!p) return NULL;
-
-        if (it->n < JSONL_LIST_FIELDS)
-            it->f[it->n++] = tmp;
-    }
-    return p;
-}
-
-/* Parse un tableau "list":[{..},{..}]. p pointe sur le '[' ouvrant. */
-static const char *parse_list(const char *p, jsonl_msg_t *out)
-{
-    if (*p != '[')
-        return skip_value(p);
-    p++;
-    while (*p) {
-        p = skip_ws(p);
-        if (*p == ']') { p++; break; }
-        if (*p == ',') { p++; continue; }
-        if (*p == '{' && out->n_list < JSONL_MAX_LIST) {
-            p = parse_list_item(p, &out->list[out->n_list]);
-            if (!p) return NULL;
-            out->n_list++;
-        } else {
-            p = skip_value(p);   /* dépassement ou élément non-objet : ignoré */
-            if (!p) return NULL;
-        }
-    }
-    return p;
-}
-
-/* Parse le sous-objet "fields". p pointe sur le '{' ouvrant. */
-static const char *parse_fields(const char *p, jsonl_msg_t *out)
-{
+    *n = 0;
     if (*p != '{')
         return NULL;
     p++;
     while (*p) {
         p = skip_ws(p);
-        if (*p == '}') { p++; break; }
+        if (*p == '}') return p + 1;
         if (*p == ',') { p++; continue; }
-        if (*p != '"') { p = skip_value(p); if (!p) return NULL; continue; }
+        if (*p != '"') { if (!(p = skip_junk(p))) return NULL; continue; }
 
-        jsonl_field_t tmp;
-        memset(&tmp, 0, sizeof tmp);
-        p = parse_string(p, tmp.key, sizeof tmp.key);
+        jsonl_field_t spare, *t = *n < cap ? &f[*n] : &spare;
+        t->type   = JSONL_NULL;
+        t->num    = 0;
+        t->str[0] = '\0';
+        p = parse_string(p, t->key, sizeof t->key);
         if (!p) return NULL;
         p = skip_ws(p);
         if (*p != ':') return NULL;
-        p++;
+        p = skip_ws(p + 1);
 
-        /* Le tableau répétitif "list" (ex. satellites) est capté à part. */
-        if (strcmp(tmp.key, "list") == 0) {
-            const char *q = skip_ws(p);
-            if (*q == '[') { p = parse_list(q, out); if (!p) return NULL; continue; }
+        if (m && *p == '[' && strcmp(t->key, "list") == 0) {
+            p = parse_list(p, m);
+        } else {
+            p = parse_field_value(p, t);
+            if (t != &spare) ++*n;
         }
-
-        p = parse_field_value(p, &tmp);
         if (!p) return NULL;
+    }
+    return p;           /* objet non terminé : on garde ce qui a été lu */
+}
 
-        if (out->n_fields < JSONL_MAX_FIELDS)
-            out->fields[out->n_fields++] = tmp;
+/* Parse un tableau "list":[{..},{..}]. p pointe sur le '[' ouvrant. */
+static const char *parse_list(const char *p, jsonl_msg_t *out)
+{
+    p++;
+    while (*p) {
+        p = skip_ws(p);
+        if (*p == ']') return p + 1;
+        if (*p == ',') { p++; continue; }
+        if (*p == '{' && out->n_list < JSONL_MAX_LIST) {
+            jsonl_listitem_t *it = &out->list[out->n_list];
+            p = parse_object(p, it->f, JSONL_LIST_FIELDS, &it->n, NULL);
+            if (p) out->n_list++;
+        } else {
+            p = skip_junk(p);  /* dépassement ou élément non-objet : ignoré */
+        }
+        if (!p) return NULL;
     }
     return p;
+}
+
+static const char *parse_int(const char *p, int *v, bool *has)
+{
+    *v   = (int)strtol(p, NULL, 10);
+    *has = true;
+    return skip_value(p);
 }
 
 bool jsonl_parse(const char *line, jsonl_msg_t *out)
@@ -297,8 +265,14 @@ bool jsonl_parse(const char *line, jsonl_msg_t *out)
     if (!line || !out)
         return false;
 
-    memset(out, 0, sizeof *out);
+    /* Seuls les en-têtes sont remis à zéro : les champs au-delà de n_fields
+     * (et de n_list) ne sont jamais lus. Un memset des 49 Ko du message à
+     * chaque ligne coûtait le quart du CPU du daemon. */
+    out->has_src = out->has_pgn = out->has_prio = out->has_dst = false;
     out->src = out->pgn = out->prio = out->dst = -1;
+    out->timestamp[0] = out->description[0] = '\0';
+    out->n_fields = out->n_list = 0;
+    out->is_header = false;
 
     const char *p = skip_ws(line);
     if (*p != '{')
@@ -309,38 +283,28 @@ bool jsonl_parse(const char *line, jsonl_msg_t *out)
         p = skip_ws(p);
         if (*p == '}') break;
         if (*p == ',') { p++; continue; }
-        if (*p != '"') { p = skip_value(p); if (!p) return false; continue; }
+        if (*p != '"') { if (!(p = skip_junk(p))) return false; continue; }
 
         char key[JSONL_KEY_LEN];
         p = parse_string(p, key, sizeof key);
         if (!p) return false;
         p = skip_ws(p);
         if (*p != ':') return false;
-        p++;
-        p = skip_ws(p);
+        p = skip_ws(p + 1);
 
-        if (strcmp(key, "src") == 0) {
-            out->src = (int)strtol(p, NULL, 10); out->has_src = true;
-            p = skip_value(p);
-        } else if (strcmp(key, "pgn") == 0) {
-            out->pgn = (int)strtol(p, NULL, 10); out->has_pgn = true;
-            p = skip_value(p);
-        } else if (strcmp(key, "prio") == 0) {
-            out->prio = (int)strtol(p, NULL, 10); out->has_prio = true;
-            p = skip_value(p);
-        } else if (strcmp(key, "dst") == 0) {
-            out->dst = (int)strtol(p, NULL, 10); out->has_dst = true;
-            p = skip_value(p);
-        } else if (strcmp(key, "timestamp") == 0) {
+        if      (strcmp(key, "src") == 0)  p = parse_int(p, &out->src,  &out->has_src);
+        else if (strcmp(key, "pgn") == 0)  p = parse_int(p, &out->pgn,  &out->has_pgn);
+        else if (strcmp(key, "prio") == 0) p = parse_int(p, &out->prio, &out->has_prio);
+        else if (strcmp(key, "dst") == 0)  p = parse_int(p, &out->dst,  &out->has_dst);
+        else if (strcmp(key, "timestamp") == 0)
             p = parse_string(p, out->timestamp, sizeof out->timestamp);
-        } else if (strcmp(key, "description") == 0) {
+        else if (strcmp(key, "description") == 0)
             p = parse_string(p, out->description, sizeof out->description);
-        } else if (strcmp(key, "fields") == 0) {
-            p = parse_fields(p, out);
-        } else if (strcmp(key, "version") == 0) {
-            out->is_header = true;
-            p = skip_value(p);
-        } else {
+        else if (strcmp(key, "fields") == 0)
+            p = parse_object(p, out->fields, JSONL_MAX_FIELDS, &out->n_fields, out);
+        else {
+            if (strcmp(key, "version") == 0)
+                out->is_header = true;
             p = skip_value(p);
         }
         if (!p) return false;
@@ -350,36 +314,45 @@ bool jsonl_parse(const char *line, jsonl_msg_t *out)
     return out->is_header || out->has_pgn;
 }
 
+/* Recherche linéaire d'une clé dans un jeu de champs. */
+static const jsonl_field_t *find(const jsonl_field_t *f, int n, const char *key)
+{
+    for (int i = 0; key && i < n; i++)
+        if (strcmp(f[i].key, key) == 0)
+            return &f[i];
+    return NULL;
+}
+
+/* Valeur numérique (NUM ou NV) / texte (STR ou NV) d'un champ trouvé. */
+static bool as_num(const jsonl_field_t *f, double *out)
+{
+    if (!f || (f->type != JSONL_NUM && f->type != JSONL_NV))
+        return false;
+    if (out) *out = f->num;
+    return true;
+}
+
+static bool as_str(const jsonl_field_t *f, const char **out)
+{
+    if (!f || (f->type != JSONL_STR && f->type != JSONL_NV))
+        return false;
+    if (out) *out = f->str;
+    return true;
+}
+
 const jsonl_field_t *jsonl_get(const jsonl_msg_t *m, const char *key)
 {
-    if (!m || !key)
-        return NULL;
-    for (int i = 0; i < m->n_fields; i++)
-        if (strcmp(m->fields[i].key, key) == 0)
-            return &m->fields[i];
-    return NULL;
+    return m ? find(m->fields, m->n_fields, key) : NULL;
 }
 
 bool jsonl_get_num(const jsonl_msg_t *m, const char *key, double *out)
 {
-    const jsonl_field_t *f = jsonl_get(m, key);
-    if (!f) return false;
-    if (f->type == JSONL_NUM || f->type == JSONL_NV) {
-        if (out) *out = f->num;
-        return true;
-    }
-    return false;
+    return as_num(jsonl_get(m, key), out);
 }
 
 bool jsonl_get_str(const jsonl_msg_t *m, const char *key, const char **out)
 {
-    const jsonl_field_t *f = jsonl_get(m, key);
-    if (!f) return false;
-    if (f->type == JSONL_STR || f->type == JSONL_NV) {
-        if (out) *out = f->str;
-        return true;
-    }
-    return false;
+    return as_str(jsonl_get(m, key), out);
 }
 
 int jsonl_list_count(const jsonl_msg_t *m)
@@ -391,31 +364,15 @@ const jsonl_field_t *jsonl_list_get(const jsonl_msg_t *m, int idx, const char *k
 {
     if (!m || idx < 0 || idx >= m->n_list)
         return NULL;
-    const jsonl_listitem_t *it = &m->list[idx];
-    for (int i = 0; i < it->n; i++)
-        if (strcmp(it->f[i].key, key) == 0)
-            return &it->f[i];
-    return NULL;
+    return find(m->list[idx].f, m->list[idx].n, key);
 }
 
 bool jsonl_list_get_num(const jsonl_msg_t *m, int idx, const char *key, double *out)
 {
-    const jsonl_field_t *f = jsonl_list_get(m, idx, key);
-    if (!f) return false;
-    if (f->type == JSONL_NUM || f->type == JSONL_NV) {
-        if (out) *out = f->num;
-        return true;
-    }
-    return false;
+    return as_num(jsonl_list_get(m, idx, key), out);
 }
 
 bool jsonl_list_get_str(const jsonl_msg_t *m, int idx, const char *key, const char **out)
 {
-    const jsonl_field_t *f = jsonl_list_get(m, idx, key);
-    if (!f) return false;
-    if (f->type == JSONL_STR || f->type == JSONL_NV) {
-        if (out) *out = f->str;
-        return true;
-    }
-    return false;
+    return as_str(jsonl_list_get(m, idx, key), out);
 }

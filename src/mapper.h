@@ -44,9 +44,12 @@
  * la fenêtre est donc courte. */
 #define MAP_RMC_FRESH_MS   5000u
 
+/* Phrases produites pour UN message. Les constructeurs écrivent directement
+ * dans la case suivante (sans copie : la longueur reste connue, s[i].len) ; la
+ * case en surnombre sert de brouillon quand la sortie est pleine. */
 typedef struct {
-    char s[MAP_MAX_SENT][NMEA_MAX_LEN];
-    int  n;
+    nmea_t s[MAP_MAX_SENT + 1];
+    int    n;
 } map_out_t;
 
 typedef struct {

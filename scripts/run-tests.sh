@@ -61,6 +61,21 @@ else
     # test_jsonl sort non nul dès qu'UNE ligne ne se parse pas.
     run_case "$(basename "$f")" sh -c "./test_jsonl < '$f' > /dev/null"
   done
+  # Un ']' ou un '}' parasite là où le parser attend une clé le faisait boucler
+  # SANS FIN : daemon vivant mais figé à 100 % de CPU, jamais relancé. Lignes
+  # tirées d'un essai à données corrompues ; il suffit qu'elles se terminent.
+  bad=$(printf '%s\n' \
+    '{"pgn":126992,"fields":{"Source":"GPS","Time":"09:27:43.10"}]}' \
+    '{]"pgn":130306,"fields":{"Wind Speed":8.88}}' \
+    '{"pgn":130316,"fields":{"Temperature Source":]"Sea' \
+    '{"pgn":129810,"fields":{"Message ID":]{"value":24}}}' \
+    '{"pgn":129540,"fields":{"list":[}]}}' \
+    '{"pgn":129810,"fields":{"Message ID":{]"value":24}}}')
+  if printf '%s\n' "$bad" | timeout 5 ./test_jsonl > /dev/null 2>&1 || [ $? -ne 124 ]; then
+    ok "lignes corrompues : le parser rend la main"
+  else
+    ko "lignes corrompues : le parser boucle (timeout)"
+  fi
 fi
 
 # ---- 3. bout-en-bout simulateur → daemon ----------------------------------
@@ -670,7 +685,7 @@ mob = 1
   C="${ck%%;*}"
   code=$(curl -s -o /dev/null -w '%{http_code}' -b "$C" "$U/api/sim")
   [ "$code" = 200 ] && ok "connexion : cookie accepté" || ko "connexion : cookie refusé ($code)"
-  case "$(curl -s -b "$C" "$U/")" in *"id='logout'"*) ok "connexion : page principale avec le cookie" ;;
+  case "$(curl -s --compressed -b "$C" "$U/")" in *"id='logout'"*) ok "connexion : page principale avec le cookie" ;;
     *) ko "connexion : page principale absente" ;; esac
   code=$(curl -s -o /dev/null -w '%{http_code}' -b "$C" -X POST --data-binary 'enabled = 1
 ' "$U/api/sim")
@@ -696,8 +711,22 @@ mob = 1
   [ "$code" = 401 ] && ok "connexion : cookie invalidé par un nouveau mot de passe" || ko "connexion : ancien cookie encore valide ($code)"
   webdown
   rm -rf "$WD"
-  # Le JS de la page est écrit à la main dans une chaîne C : une coquille de
-  # syntaxe casserait toute l'interface sans que rien ne le signale.
+  # Page servie en gzip (compressée au build) : en-tête annoncé, et la page
+  # décompressée est OCTET POUR OCTET src/web_page.html.
+  ./n2k-mux-web "$WINI" --port "$PORT" --sim-control "$WCTL" --sim-state "$WCTL.state" >/dev/null 2>&1 &
+  WPID=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break
+  done
+  case "$(curl -s -D - -o /dev/null "http://127.0.0.1:$PORT/" | tr -d '\r')" in
+    *"Content-Encoding: gzip"*) ok "page : servie en gzip" ;;
+    *) ko "page : en-tête Content-Encoding absent" ;; esac
+  if curl -s "http://127.0.0.1:$PORT/" | gzip -dc | cmp -s - src/web_page.html; then
+    ok "page : gzip décompressé identique à src/web_page.html"
+  else ko "page : contenu servi différent de src/web_page.html"; fi
+  kill "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null
+  # Une coquille de syntaxe dans le JS de la page casserait toute l'interface
+  # sans que rien ne le signale.
   if command -v node >/dev/null 2>&1; then
     ./n2k-mux-web "$WINI" --port "$PORT" --sim-control "$WCTL" --sim-state "$WCTL.state" >/dev/null 2>&1 &
     WPID=$!
@@ -705,7 +734,7 @@ mob = 1
       curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break
     done
     JS=$(mktemp --suffix=.js)
-    curl -s "http://127.0.0.1:$PORT/" \
+    curl -s --compressed "http://127.0.0.1:$PORT/" \
       | sed -n '/<script>/,/<\/script>/p' | sed '1d;$d' > "$JS"
     kill "$WPID" 2>/dev/null
     run_case "syntaxe du JS de la page" node --check "$JS"

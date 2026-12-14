@@ -36,6 +36,7 @@
 #include "stats.h"
 #include "cansock.h"
 #include "busmap.h"
+#include "atomicfile.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -117,45 +118,44 @@ static void emit_iso_requests(int txfd, int tx_can, int src_addr)
 
 #define LR_BUF 65536
 typedef struct {
-    char   buf[LR_BUF];
-    size_t len;        /* octets utiles */
+    char   buf[LR_BUF + 1];  /* +1 : NUL d'une ligne qui remplit tout le tampon */
+    size_t off, len;         /* octets non encore consommés : buf[off..len) */
     bool   eof;
 } linereader_t;
 
-/* Lit ce qui est disponible. Retourne 1 si des octets sont arrivés, 0 sur EOF,
- * -1 si rien à lire pour l'instant ou erreur transitoire. */
+/* Ramène le reliquat (une ligne partielle) en tête, puis lit ce qui est
+ * disponible. 1 si des octets sont arrivés, 0 sur EOF, -1 si rien à lire pour
+ * l'instant ou erreur transitoire. */
 static int lr_fill(linereader_t *lr, int fd)
 {
-    if (lr->len >= sizeof lr->buf)
+    lr->len -= lr->off;
+    memmove(lr->buf, lr->buf + lr->off, lr->len);
+    lr->off = 0;
+    if (lr->len >= LR_BUF)
         return -1;                       /* tampon plein : vider d'abord */
-    ssize_t r = read(fd, lr->buf + lr->len, sizeof lr->buf - lr->len);
+    ssize_t r = read(fd, lr->buf + lr->len, LR_BUF - lr->len);
     if (r > 0) { lr->len += (size_t)r; return 1; }
     if (r == 0) { lr->eof = true; return 0; }
     return -1;                           /* EAGAIN / EINTR */
 }
 
-/* Extrait la prochaine ligne complète dans `out` (terminée NUL, '\n' inclus).
- * true si une ligne a été produite. Une ligne plus longue que le tampon est
- * coupée, comme le faisait fgets. En fin de flux, le reliquat sans '\n' sort. */
-static bool lr_line(linereader_t *lr, char *out, size_t outsz)
+/* Prochaine ligne complète, terminée NUL ('\n' retiré), ou NULL. Lue EN PLACE :
+ * ni copie ni décalage du tampon par ligne — décaler les 64 Ko à chaque ligne
+ * extraite coûtait le cinquième du CPU du daemon ; le reliquat n'est ramené en
+ * tête qu'avant une lecture. Une ligne plus longue que le tampon est coupée.
+ * En fin de flux, le reliquat sans '\n' sort. */
+static char *lr_line(linereader_t *lr)
 {
-    char *nl = memchr(lr->buf, '\n', lr->len);
-    size_t take;
+    char  *p  = lr->buf + lr->off;
+    size_t n  = lr->len - lr->off;
+    char  *nl = memchr(p, '\n', n);
     if (nl)
-        take = (size_t)(nl - lr->buf) + 1;
-    else if (lr->len >= sizeof lr->buf)
-        take = lr->len;                  /* ligne monstrueuse : on la coupe */
-    else if (lr->eof && lr->len > 0)
-        take = lr->len;                  /* dernière ligne sans fin de ligne */
-    else
-        return false;
-
-    size_t cp = take < outsz - 1 ? take : outsz - 1;
-    memcpy(out, lr->buf, cp);
-    out[cp] = '\0';
-    lr->len -= take;
-    memmove(lr->buf, lr->buf + take, lr->len);
-    return true;
+        n = (size_t)(nl - p) + 1;
+    else if (n < LR_BUF && !(lr->eof && n > 0))
+        return NULL;
+    lr->off += n;
+    p[nl ? n - 1 : n] = '\0';
+    return p;
 }
 
 /* --- Throttle de la sortie 0183 (limite de débit par type de phrase) ---
@@ -204,9 +204,49 @@ static uint64_t *thr_last(throttle_t *t, int pgn, const char *type)
         return NULL;
     thr_entry_t *e = &t->e[t->n++];
     e->pgn = pgn;
-    snprintf(e->type, sizeof e->type, "%s", type);
+    memcpy(e->type, type, sizeof e->type);
     e->last = 0;
     return &e->last;
+}
+
+/* Écrit les phrases produites pour UN message : liste blanche [sentence], puis
+ * limiteur [rate]. Le limiteur se décide à la PREMIÈRE phrase de chaque type et
+ * vaut pour toute la rafale : les pages GSV passent ensemble ou pas du tout
+ * (sinon la pagination serait cassée), et un type paginé ne compte qu'une fois
+ * pour l'intervalle et pour les statistiques (pages suivantes : octets seuls).
+ * Retourne le nombre de phrases écrites. */
+static int emit_burst(const map_out_t *out, int pgn, const config_t *cfg,
+                      throttle_t *thr, stats_t *st, uint64_t now)
+{
+    struct { char ty[4]; bool pass; } seen[MAP_MAX_SENT];
+    int n_seen = 0, wrote = 0;
+    for (int i = 0; i < out->n; i++) {
+        const nmea_t *t = &out->s[i];
+        char ty[4];
+        sentence_type(t->buf, ty);
+        if (ty[0] && !config_sentence_ok(cfg, pgn, ty))
+            continue;
+        int k = 0;
+        while (k < n_seen && strcmp(seen[k].ty, ty) != 0)
+            k++;
+        bool first = (k == n_seen);
+        if (first) {
+            int iv = ty[0] ? config_rate_ms(cfg, ty) : 0;
+            uint64_t *last = iv > 0 ? thr_last(thr, pgn, ty) : NULL;
+            seen[k].pass = !(last && now - *last < (uint64_t)iv);
+            if (last && seen[k].pass)
+                *last = now;
+            memcpy(seen[k].ty, ty, sizeof ty);
+            n_seen++;
+        }
+        if (!seen[k].pass)
+            continue;                    /* gate fermé : on jette */
+        fwrite(t->buf, 1, t->len, stdout);
+        wrote++;
+        if (first && ty[0]) stats_observe_out(st, ty, t->len);
+        else                stats_observe_out_bytes(st, t->len);
+    }
+    return wrote;
 }
 
 /* --- Liste des PERDANTS (pour le filtre N2K→N2K, incrément 3) ---------------
@@ -272,12 +312,11 @@ static int dropset_write(dropset_t *ds, const char *path, uint64_t now,
         if (now - ds->e[i].last <= DROP_TIMEOUT_MS) ds->e[k++] = ds->e[i];
     ds->n = k;
 
-    char tmp[1024];
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "w");
-    if (!f) return -1;
-    fputs("# n2k-mux : trames à jeter par n2k-filter — perdants (pgn src) et\n"
-          "# PGN coupés en N2K (pgn -1 = toutes sources)\n", f);
+    /* au plus DROP_MAX + CFG_MAX_IGNORE lignes de 24 octets au plus */
+    char buf[(DROP_MAX + CFG_MAX_IGNORE) * 24 + 128];
+    int n = snprintf(buf, sizeof buf,
+                     "# n2k-mux : trames à jeter par n2k-filter — perdants (pgn src) et\n"
+                     "# PGN coupés en N2K (pgn -1 = toutes sources)\n");
     for (int i = 0; i < ds->n; i++) {
         bool first = true, all_lose = true;
         for (int j = 0; j < ds->n; j++) {
@@ -287,14 +326,13 @@ static int dropset_write(dropset_t *ds, const char *path, uint64_t now,
             if (!ds->e[j].loser) all_lose = false;
         }
         if (first && all_lose)
-            fprintf(f, "%d %d\n", ds->e[i].pgn, ds->e[i].src);
+            n += snprintf(buf + n, sizeof buf - (size_t)n, "%d %d\n", ds->e[i].pgn, ds->e[i].src);
     }
     /* PGN désactivés en sortie N2K ([output] no_n2k) : src -1 = wildcard. */
     if (cfg)
         for (int i = 0; i < cfg->n_no_n2k; i++)
-            fprintf(f, "%d -1\n", cfg->no_n2k_pgn[i]);
-    fclose(f);
-    return rename(tmp, path);
+            n += snprintf(buf + n, sizeof buf - (size_t)n, "%d -1\n", cfg->no_n2k_pgn[i]);
+    return file_replace(path, buf, (size_t)n);
 }
 
 static void usage(const char *prog)
@@ -427,7 +465,7 @@ int main(int argc, char **argv)
     const char *cfg_path = NULL;
     const char *tx_path  = NULL;
     const char *tx_can_if = NULL;   /* --tx-can : ISO Request en socketcan */
-    int         tx_src_addr = 0;    /* --src-addr : adresse source des ISO Request */
+    unsigned    tx_src_addr = 0;    /* --src-addr : adresse source des ISO Request */
     int         tx_can = 0;         /* mode TX retenu : 1 = socketcan, 0 = FIFO texte */
     const char *sources_path = NULL;
     const char *stats_path = NULL;
@@ -440,43 +478,44 @@ int main(int argc, char **argv)
     int         ais_json = 0;
     int         gen_0183 = 1;    /* 0 avec --no-0183 : arbitrage sans sortie 0183 */
 
+    /* Options à valeur : chemin, ou nombre (une valeur nulle rend le défaut). */
+    struct { const char *opt; const char **dst; } SOPT[] = {
+        { "--sources", &sources_path }, { "--stats", &stats_path },
+        { "--losers", &losers_path },   { "--busmap", &busmap_path },
+        { "--tx", &tx_path },           { "--tx-can", &tx_can_if },
+    };
+    struct { const char *opt; unsigned *dst, dflt; } NOPT[] = {
+        { "--sources-interval", &sources_interval, 5 },
+        { "--stats-interval", &stats_interval, 5 },
+        { "--tx-interval", &tx_interval, 30 },
+        { "--src-addr", &tx_src_addr, 0 },
+    };
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--ais-json") == 0) {
+        const char *a = argv[i];
+        bool done = false;
+        for (size_t k = 0; !done && i + 1 < argc && k < sizeof SOPT / sizeof *SOPT; k++)
+            if ((done = strcmp(a, SOPT[k].opt) == 0))
+                *SOPT[k].dst = argv[++i];
+        for (size_t k = 0; !done && i + 1 < argc && k < sizeof NOPT / sizeof *NOPT; k++)
+            if ((done = strcmp(a, NOPT[k].opt) == 0)) {
+                *NOPT[k].dst = (unsigned)strtoul(argv[++i], NULL, 10);
+                if (*NOPT[k].dst == 0) *NOPT[k].dst = NOPT[k].dflt;
+            }
+        if (done)
+            continue;
+        if (strcmp(a, "--ais-json") == 0) {
             ais_json = 1;
-        } else if (strcmp(argv[i], "--sources") == 0 && i + 1 < argc) {
-            sources_path = argv[++i];
-        } else if (strcmp(argv[i], "--sources-interval") == 0 && i + 1 < argc) {
-            sources_interval = (unsigned)strtoul(argv[++i], NULL, 10);
-            if (sources_interval == 0) sources_interval = 5;
-        } else if (strcmp(argv[i], "--stats") == 0 && i + 1 < argc) {
-            stats_path = argv[++i];
-        } else if (strcmp(argv[i], "--losers") == 0 && i + 1 < argc) {
-            losers_path = argv[++i];
-        } else if (strcmp(argv[i], "--busmap") == 0 && i + 1 < argc) {
-            busmap_path = argv[++i];
-        } else if (strcmp(argv[i], "--stats-interval") == 0 && i + 1 < argc) {
-            stats_interval = (unsigned)strtoul(argv[++i], NULL, 10);
-            if (stats_interval == 0) stats_interval = 5;
-        } else if (strcmp(argv[i], "--tx") == 0 && i + 1 < argc) {
-            tx_path = argv[++i];
-        } else if (strcmp(argv[i], "--tx-can") == 0 && i + 1 < argc) {
-            tx_can_if = argv[++i];
-        } else if (strcmp(argv[i], "--src-addr") == 0 && i + 1 < argc) {
-            tx_src_addr = (int)strtoul(argv[++i], NULL, 10);
-        } else if (strcmp(argv[i], "--tx-interval") == 0 && i + 1 < argc) {
-            tx_interval = (unsigned)strtoul(argv[++i], NULL, 10);
-            if (tx_interval == 0) tx_interval = 30;
-        } else if (strcmp(argv[i], "--no-0183") == 0) {
+        } else if (strcmp(a, "--no-0183") == 0) {
             gen_0183 = 0;
-        } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--verbose") == 0) {
+        } else if (strcmp(a, "-v") == 0 || strcmp(a, "--verbose") == 0) {
             verbose = 1;
-        } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+        } else if (strcmp(a, "-h") == 0 || strcmp(a, "--help") == 0) {
             usage(argv[0]);
             return 0;
-        } else if (argv[i][0] != '-') {
-            cfg_path = argv[i];
+        } else if (a[0] != '-') {
+            cfg_path = a;
         } else {
-            fprintf(stderr, "option inconnue : %s\n", argv[i]);
+            fprintf(stderr, "option inconnue : %s\n", a);
             usage(argv[0]);
             return 2;
         }
@@ -523,7 +562,7 @@ int main(int argc, char **argv)
         txfd = cansock_open(tx_can_if);
         if (txfd >= 0) {
             tx_can = 1;
-            emit_iso_requests(txfd, tx_can, tx_src_addr);   /* requête initiale */
+            emit_iso_requests(txfd, tx_can, (int)tx_src_addr);   /* requête initiale */
             last_tx = now_ms();
         }
     } else if (tx_path) {
@@ -531,13 +570,13 @@ int main(int argc, char **argv)
         if (txfd < 0)
             fprintf(stderr, "n2k-mux : --tx %s : %s\n", tx_path, strerror(errno));
         else {
-            emit_iso_requests(txfd, tx_can, tx_src_addr);   /* requête initiale */
+            emit_iso_requests(txfd, tx_can, (int)tx_src_addr);   /* requête initiale */
             last_tx = now_ms();
         }
     }
 
-    char line[8192];
     unsigned long n_lines = 0, n_accept = 0, n_sent = 0;
+    bool unflushed = false;   /* phrases écrites mais pas encore vidées */
     static linereader_t lr;   /* 64 Ko : statique, pas sur la pile */
 
     /* Boucle pilotée par poll et NON par l'arrivée des lignes : les tâches
@@ -569,7 +608,7 @@ int main(int argc, char **argv)
 
         /* émission périodique des ISO Request (best-effort) */
         if (txfd >= 0 && now - last_tx >= (uint64_t)tx_interval * 1000u) {
-            emit_iso_requests(txfd, tx_can, tx_src_addr);
+            emit_iso_requests(txfd, tx_can, (int)tx_src_addr);
             last_tx = now;
         }
 
@@ -599,7 +638,17 @@ int main(int argc, char **argv)
 
         /* Une ligne complète en attente ? Sinon on dort au plus DAEMON_POLL_MS
          * et on refait un tour, tâches périodiques comprises. */
-        if (!lr_line(&lr, line, sizeof line)) {
+        char *line = lr_line(&lr);
+        if (!line) {
+            /* Plus de ligne complète en attente : on vide la sortie AVANT de
+             * dormir. Une rafale de lignes part ainsi en un seul write() au lieu
+             * d'un par message (moins d'appels système, moins de réveils de
+             * kplex), sans retard : rien n'attend pendant qu'on dort. */
+            if (unflushed && fflush(stdout) != 0) {
+                fprintf(stderr, "n2k-mux : sortie fermée (%s)\n", strerror(errno));
+                break;
+            }
+            unflushed = false;
             if (lr.eof)
                 break;
             struct pollfd pfd = { .fd = STDIN_FILENO, .events = POLLIN, .revents = 0 };
@@ -630,69 +679,18 @@ int main(int argc, char **argv)
                         d.discriminant[0] ? d.discriminant : "");
 
             map_out_t out;
-            if (gen_0183 && config_emit_0183(&cfg, m.pgn))
-                snprintf(mp.talker, sizeof mp.talker, "%s", config_talker(&cfg, m.pgn));
-            if (gen_0183 && config_emit_0183(&cfg, m.pgn) &&
-                mapper_map(&mp, &m, &d, now, &out) > 0) {
-                /* Throttle par type. Une rafale d'un même type produite dans le
-                 * même mapper_map (ex. les pages GSV) passe en entier dès que le
-                 * gate s'ouvre — sinon la pagination serait cassée. */
-                char opened[MAP_MAX_SENT][4];
-                int  n_opened = 0;
-                /* Types déjà comptés dans CETTE rafale : un type paginé (GSV)
-                 * ne compte qu'une fois pour l'intervalle, les pages suivantes
-                 * ne pèsent que sur la bande passante. */
-                char counted[MAP_MAX_SENT][4];
-                int  n_counted = 0;
-                int  wrote = 0;
-                for (int i = 0; i < out.n; i++) {
-                    char ty[4];
-                    sentence_type(out.s[i], ty);
-                    /* Liste blanche de phrases par PGN ([sentence]) : un type
-                     * non sélectionné pour ce PGN n'est pas émis. */
-                    if (ty[0] && !config_sentence_ok(&cfg, m.pgn, ty))
-                        continue;
-                    int iv = ty[0] ? config_rate_ms(&cfg, ty) : 0;
-                    bool pass = true;
-                    if (iv > 0) {
-                        bool already = false;
-                        for (int j = 0; j < n_opened; j++)
-                            if (strcmp(opened[j], ty) == 0) { already = true; break; }
-                        if (!already) {
-                            uint64_t *last = thr_last(&thr, m.pgn, ty);
-                            if (last && now - *last < (uint64_t)iv) {
-                                pass = false;          /* gate fermé : on jette */
-                            } else {
-                                if (last) *last = now;
-                                if (n_opened < MAP_MAX_SENT)
-                                    snprintf(opened[n_opened++], 4, "%s", ty);
-                            }
-                        }
-                    }
-                    if (pass) {
-                        fputs(out.s[i], stdout);
-                        wrote++;
-                        size_t len = strlen(out.s[i]);
-                        bool seen = false;
-                        for (int j = 0; j < n_counted; j++)
-                            if (strcmp(counted[j], ty) == 0) { seen = true; break; }
-                        if (ty[0] && !seen) {
-                            stats_observe_out(&st, ty, len);
-                            if (n_counted < MAP_MAX_SENT)
-                                snprintf(counted[n_counted++], 4, "%s", ty);
-                        } else {
-                            stats_observe_out_bytes(&st, len);  /* page suppl. : octets seuls */
-                        }
-                    }
-                }
-                n_sent += wrote;
-                if (wrote && fflush(stdout) != 0) {
-                    fprintf(stderr, "n2k-mux : sortie fermée (%s)\n", strerror(errno));
-                    break;
+            if (gen_0183 && config_emit_0183(&cfg, m.pgn)) {
+                /* talker de ce PGN : deux lettres, sources de 3 octets au moins
+                 * (config ou littéral "II") — sans snprintf à chaque message */
+                memcpy(mp.talker, config_talker(&cfg, m.pgn), sizeof mp.talker);
+                mp.talker[sizeof mp.talker - 1] = '\0';
+                if (mapper_map(&mp, &m, &d, now, &out) > 0) {
+                    int wrote = emit_burst(&out, m.pgn, &cfg, &thr, &st, now);
+                    n_sent += (unsigned long)wrote;
+                    unflushed |= wrote > 0;
                 }
             }
         }
-
     }
 
     if (sources_path)

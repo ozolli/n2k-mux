@@ -4,9 +4,7 @@
 #include "busmap.h"
 #include <string.h>
 #include <stdio.h>
-#include <sys/stat.h>
-#include <libgen.h>
-#include <unistd.h>
+#include "atomicfile.h"
 
 /* Échappe " et \ pour le JSON. */
 static void json_escape(char *dst, size_t sz, const char *src)
@@ -153,19 +151,5 @@ int busmap_write(busmap_t *bm, const char *path, uint64_t now)
     if (len < 0)
         return -1;
 
-    char dircopy[512];
-    snprintf(dircopy, sizeof dircopy, "%s", path);
-    char *dir = dirname(dircopy);
-    if (dir && strcmp(dir, ".") != 0)
-        mkdir(dir, 0755);   /* best-effort */
-
-    char tmp[576];
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "w");
-    if (!f)
-        return -1;
-    size_t wr = fwrite(buf, 1, (size_t)len, f);
-    if (fclose(f) != 0 || wr != (size_t)len) { unlink(tmp); return -1; }
-    if (rename(tmp, path) != 0) { unlink(tmp); return -1; }
-    return 0;
+    return file_replace(path, buf, (size_t)len);
 }

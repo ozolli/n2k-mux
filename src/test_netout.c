@@ -83,6 +83,17 @@ int main(void)
         netout_broadcast(&s, msg, strlen(msg));
     ok("client déconnecté retiré", netout_clients(&s) == 1);
 
+    /* accept cadencé : la 1re tentative passe, la suivante attend son tour */
+    int c3 = connect_client(s.port);
+    ok("3e client connecté", c3 >= 0);
+    ok("accept_tick = 1 (1re tentative)", netout_accept_tick(&s) == 1);
+    int c4 = connect_client(s.port);
+    ok("accept_tick = 0 (avant 200 ms)", netout_accept_tick(&s) == 0);
+    s.next_accept_ms = 0;
+    ok("accept_tick = 1 (délai écoulé)", netout_accept_tick(&s) == 1);
+    ok("3 clients", netout_clients(&s) == 3);
+    close(c3);
+    close(c4);
     close(c2);
     netout_close(&s);
     ok("écoute fermée", s.listen_fd == -1);
