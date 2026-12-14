@@ -5,6 +5,7 @@
 
 #include "atomicfile.h"
 #include <stdio.h>
+#include <errno.h>
 #include <string.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -15,13 +16,16 @@ int file_replace(const char *path, const void *buf, size_t len)
     char tmp[576];
     if (snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp)
         return -1;
-    char *slash = strrchr(tmp, '/');          /* ".tmp" n'a pas de '/' */
-    if (slash && slash != tmp) {
-        *slash = '\0';
-        mkdir(tmp, 0755);                     /* best-effort : existe déjà, droits */
-        *slash = '/';
-    }
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    /* Répertoire parent absent : créé (un niveau) puis nouvel essai. Seulement
+     * dans ce cas : un mkdir systématique échouait à chaque écriture. */
+    char *slash = strrchr(tmp, '/');          /* ".tmp" n'a pas de '/' */
+    if (fd < 0 && errno == ENOENT && slash && slash != tmp) {
+        *slash = '\0';
+        mkdir(tmp, 0755);
+        *slash = '/';
+        fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    }
     if (fd < 0)
         return -1;
     const char *p = buf;

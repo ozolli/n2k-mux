@@ -57,6 +57,9 @@
 #include <signal.h>
 #include <stdint.h>
 #include <stdarg.h>
+#include <limits.h>
+#include <fcntl.h>
+#include <errno.h>
 
 #include "polar.h"
 #include "atomicfile.h"
@@ -704,7 +707,49 @@ static void state_write(void)
 #define ANG(d) ((d) * M_PI / 180.0 / 1e-4)     /* degrés → unités de 1e-4 rad */
 
 static int   g_json = 1;          /* 0 en mode --actisense : trames seules */
-static FILE *g_act_fp;            /* trames : stdout, FIFO (--actisense-out) ou rien */
+
+/* Sorties groupées par CYCLE : une écriture par cycle et par flux, au lieu
+ * d'une par ligne (chacune réveillait le lecteur en aval). Chaque write() ne
+ * porte que des lignes ENTIÈRES et au plus PIPE_BUF octets, taille que le
+ * noyau écrit d'un bloc : n2k.fifo a DEUX écrivains (ce simulateur et la
+ * branche AIS réel), et une écriture plus grande ou coupée en milieu de ligne
+ * pourrait s'entremêler avec l'autre. */
+typedef struct { int fd; size_t n; char b[PIPE_BUF]; } outbuf_t;
+static outbuf_t g_jout = { .fd = 1 };     /* JSON (stdout) */
+static outbuf_t g_bout = { .fd = -1 };    /* trames : stdout, FIFO (--actisense-out) ou rien */
+
+static void write_all(int fd, const char *p, size_t n)
+{
+    while (n > 0) {
+        ssize_t w = write(fd, p, n);
+        if (w < 0 && errno == EINTR)
+            continue;
+        if (w <= 0)
+            return;             /* lecteur parti : SIGPIPE a déjà arrêté le simulateur */
+        p += w;
+        n -= (size_t)w;
+    }
+}
+
+static void ob_flush(outbuf_t *o)
+{
+    write_all(o->fd, o->b, o->n);
+    o->n = 0;
+}
+
+static void ob_put(outbuf_t *o, const char *line, size_t len)
+{
+    if (o->fd < 0)
+        return;
+    if (o->n + len > sizeof o->b)
+        ob_flush(o);
+    if (len > sizeof o->b) {    /* ligne hors norme : écrite seule */
+        write_all(o->fd, line, len);
+        return;
+    }
+    memcpy(o->b + o->n, line, len);
+    o->n += len;
+}
 static char    m_j[1536];
 static size_t  m_jn;
 static uint8_t m_b[128];
@@ -746,19 +791,25 @@ static void send(int prio, int src, int pgn, const char *desc, int out)
 {
     char ts[40];
     ts_now(ts, sizeof ts);
-    if ((out & OJ) && g_json)
-        printf("{\"timestamp\":\"%s\",\"prio\":%d,\"src\":%d,\"dst\":255,\"pgn\":%d,"
-               "\"description\":\"%s\",\"fields\":{%s}}\n",
-               ts, prio, src, pgn, desc, m_j + (m_j[0] == ','));
-    if ((out & OB) && g_act_fp) {
-        /* une ligne = une écriture : deux trames ne s'entremêlent jamais */
+    if ((out & OJ) && g_json) {
+        char line[2048];
+        int n = snprintf(line, sizeof line - 1,
+                         "{\"timestamp\":\"%s\",\"prio\":%d,\"src\":%d,\"dst\":255,\"pgn\":%d,"
+                         "\"description\":\"%s\",\"fields\":{%s}}",
+                         ts, prio, src, pgn, desc, m_j + (m_j[0] == ','));
+        if (n > (int)sizeof line - 2)
+            n = (int)sizeof line - 2;
+        line[n++] = '\n';
+        ob_put(&g_jout, line, (size_t)n);
+    }
+    if ((out & OB) && g_bout.fd >= 0) {
         char line[512];
         int len = (m_bit + 7) / 8;
         int n = snprintf(line, sizeof line, "%s,%d,%d,%d,255,%d", ts, prio, pgn, src, len);
         for (int i = 0; i < len; i++)
             n += snprintf(line + n, sizeof line - (size_t)n, ",%02x", m_b[i]);
         line[n++] = '\n';
-        fwrite(line, 1, (size_t)n, g_act_fp);
+        ob_put(&g_bout, line, (size_t)n);
     }
     m_jn = 0;
     m_j[0] = '\0';
@@ -1314,8 +1365,6 @@ int main(int argc, char **argv)
 
     signal(SIGINT, on_int);
     signal(SIGTERM, on_int);
-    setvbuf(stdout, NULL, _IOLBF, 0);   /* sortie ligne par ligne (pipe) */
-
     /* --actisense : trames N2K seules sur stdout (→ ydraw-bridge → qtVlm en N2K),
      * sans en-tête JSON. --actisense-out : second flux, TRAMES N2K, depuis le
      * même état que le JSON. Sur un FIFO, l'ouverture attend le lecteur
@@ -1324,20 +1373,19 @@ int main(int argc, char **argv)
      * plutôt qu'un port 2700 muet. */
     if (actisense) {
         g_json = 0;
-        g_act_fp = stdout;
+        g_bout.fd = STDOUT_FILENO;
     } else if (act_out) {
-        g_act_fp = fopen(act_out, "w");
-        if (!g_act_fp) {
+        g_bout.fd = open(act_out, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        if (g_bout.fd < 0) {
             fprintf(stderr, "n2k-sim : --actisense-out %s : ouverture impossible\n", act_out);
             return 1;
         }
-        setvbuf(g_act_fp, NULL, _IOLBF, 0);
     }
 
     /* En-tête analyzer (exigé par n2kd ; le parser le marque is_header). */
     static const char HEADER[] = "{\"version\":\"n2k-sim 1.0\",\"showLookupValues\":true}\n";
     if (g_json)
-        fputs(HEADER, stdout);
+        ob_put(&g_jout, HEADER, sizeof HEADER - 1);
 
     /* --once : un exemplaire de chaque PGN, identité d'abord (sinon les premiers
      * instruments sont rejetés), avec les réglages de --control aussi. */
@@ -1366,7 +1414,7 @@ int main(int argc, char **argv)
             continue;
         }
         if (!was_enabled && g_json)
-            fputs(HEADER, stdout);
+            ob_put(&g_jout, HEADER, sizeof HEADER - 1);
         was_enabled = 1;
 
         for (int i = 0; i < N_SCHED; i++) {
@@ -1379,10 +1427,11 @@ int main(int argc, char **argv)
             if (SCHED[i].next < el)
                 SCHED[i].next = el + SCHED[i].iv;
         }
-        fflush(stdout);
-        if (g_act_fp)
-            fflush(g_act_fp);
+        ob_flush(&g_jout);                           /* le cycle part d'un bloc */
+        ob_flush(&g_bout);
         if (!once) sleep_until_next_tick(start, tick_ms);
     } while (!once && !g_stop);
+    ob_flush(&g_jout);                               /* sortie de boucle par break/continue */
+    ob_flush(&g_bout);
     return 0;
 }

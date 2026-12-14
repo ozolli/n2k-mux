@@ -13,7 +13,7 @@ Une fois installé, vous disposez de quatre points de connexion :
 |---|---|---|
 | qtVlm **sur le PC de bord** (local) | interface **`vcan0`** (socketcan) | N2K natif |
 | qtVlm **en réseau** (N2K) | `hôte:2700` (source NMEA **TCP**) | YDRAW |
-| Tablettes / qtVlm en **NMEA 0183** | `hôte:10110` (TCP, + UDP) | 0183 |
+| Tablettes / qtVlm en **NMEA 0183** | `hôte:10110` (TCP) | 0183 |
 | **Administrer** (config, équipements, charge, simulateur) | `http://hôte:8080/` | Web |
 
 > Montage recommandé : PC de bord (Linux) relié au bus N2K par un **adaptateur
@@ -48,7 +48,7 @@ Bus NMEA 2000 ── adaptateur CAN (PEAK) ── can0
    │   les trames    └─► TCP 2700   (N2K réseau YDRAW : qtVlm distant)
    │   retenues)
    │
-   └─► candump → analyzer → n2k-mux ──► kplex ──► TCP 10110 + UDP   (0183 → tablettes)
+   └─► candump → analyzer → n2k-mux ──► kplex ──► TCP 10110         (0183 → tablettes)
         (décode, résout les identités,  └─► n2k-mux --ais-json → n2kd (AIS → !AIVDM)
          arbitre, publie les « perdants »)
 ```
@@ -295,7 +295,9 @@ Laisser le « Bus CAN direct » décoché dans ce cas.
 
 Même endroit (**Entrants → Sources réseau → TCP**), un *Serveur* avec l'IP du PC de
 bord et **port = `10110`** (instruments arbitrés + AIS en `!AIVDM` déjà fusionnés).
-Le 10110 est aussi diffusé en **UDP** sur le LAN.
+La diffusion UDP sur le LAN est coupée par défaut (elle réveillait tous les
+appareils du réseau) ; décommenter le bloc `[udp]` de `kplex.conf` si un
+récepteur en a besoin.
 
 ### Accès depuis l'extérieur du bateau
 

@@ -28,20 +28,24 @@ port=2599
 persist=fromstart
 retry=5
 
-# === Sorties (inchangées vs l'install d'origine) ===
+# === Sorties ===
 [tcp]
 mode=server
 port=10110
 direction=out
 
-[udp]
-address=255.255.255.255
-port=10110
-direction=out
+# Diffusion UDP sur tout le LAN : DÉSACTIVÉE par défaut (2026-12-14). Chaque
+# phrase partait en broadcast et réveillait tous les appareils du réseau,
+# tablettes et téléphones en veille Wi-Fi compris, alors qu'aucun ne lisait
+# l'UDP (tous en TCP 10110). Décommenter pour un récepteur UDP seulement.
+#[udp]
+#address=255.255.255.255
+#port=10110
+#direction=out
 
 # Log AIS filtré sur disque (OPTIONNEL, désactivé par défaut).
 # Cas d'usage local (ex. polar_doctor) : journaliser le trafic NON-AIS.
-# Les diffusions LAN (tcp/udp 10110) gardent l'AIS de toute façon.
+# La sortie TCP 10110 garde l'AIS de toute façon.
 # Pour l'activer : décommenter le bloc ci-dessous. Le répertoire /var/log/kplex
 # est créé automatiquement par `LogsDirectory=kplex` dans le unit systemd
 # (sinon kplex échoue à créer le fichier et SORT → toute la chaîne tombe).

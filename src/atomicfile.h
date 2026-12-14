@@ -14,8 +14,8 @@
 
 #include <stddef.h>
 
-/* Écrit buf[0..len) dans `path` (mode 0644). Le répertoire parent est créé au
- * mieux (un seul niveau) : le fichier peut être le premier à y être écrit.
+/* Écrit buf[0..len) dans `path` (mode 0644). Un répertoire parent ABSENT est
+ * créé (un seul niveau) : le fichier peut être le premier à y être écrit.
  * 0 si ok, -1 sinon (temporaire supprimé, `path` inchangé). */
 int file_replace(const char *path, const void *buf, size_t len);
 

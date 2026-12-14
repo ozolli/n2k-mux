@@ -36,6 +36,7 @@
 #include "stats.h"
 #include "cansock.h"
 #include "busmap.h"
+#include "linereader.h"
 #include "atomicfile.h"
 
 #include <stdio.h>
@@ -105,58 +106,14 @@ static void emit_iso_requests(int txfd, int tx_can, int src_addr)
     }
 }
 
-/* --- Lecteur de lignes sans la stdio ---------------------------------------
+/* --- Lecture des lignes : module linereader ---------------------------------
  * La boucle doit rendre la main sur INACTIVITÉ pour tenir ses tâches
  * périodiques (ISO Request, publication des sources/stats). Or fgets et poll ne
  * se marient pas : poll ne voit pas les octets déjà avalés par le tampon
- * interne de la stdio, et un flux muet bloquerait dans fgets pour toujours. On
- * lit donc nous-mêmes, et on découpe les lignes dans notre propre tampon.
- * Zéro allocation, cohérent avec le reste du projet. */
+ * interne de la stdio, et un flux muet bloquerait dans fgets pour toujours. */
 /* Période de réveil de la boucle quand le flux est muet : assez court pour que
  * les publications restent à l'heure, assez long pour ne rien coûter. */
 #define DAEMON_POLL_MS 200
-
-#define LR_BUF 65536
-typedef struct {
-    char   buf[LR_BUF + 1];  /* +1 : NUL d'une ligne qui remplit tout le tampon */
-    size_t off, len;         /* octets non encore consommés : buf[off..len) */
-    bool   eof;
-} linereader_t;
-
-/* Ramène le reliquat (une ligne partielle) en tête, puis lit ce qui est
- * disponible. 1 si des octets sont arrivés, 0 sur EOF, -1 si rien à lire pour
- * l'instant ou erreur transitoire. */
-static int lr_fill(linereader_t *lr, int fd)
-{
-    lr->len -= lr->off;
-    memmove(lr->buf, lr->buf + lr->off, lr->len);
-    lr->off = 0;
-    if (lr->len >= LR_BUF)
-        return -1;                       /* tampon plein : vider d'abord */
-    ssize_t r = read(fd, lr->buf + lr->len, LR_BUF - lr->len);
-    if (r > 0) { lr->len += (size_t)r; return 1; }
-    if (r == 0) { lr->eof = true; return 0; }
-    return -1;                           /* EAGAIN / EINTR */
-}
-
-/* Prochaine ligne complète, terminée NUL ('\n' retiré), ou NULL. Lue EN PLACE :
- * ni copie ni décalage du tampon par ligne — décaler les 64 Ko à chaque ligne
- * extraite coûtait le cinquième du CPU du daemon ; le reliquat n'est ramené en
- * tête qu'avant une lecture. Une ligne plus longue que le tampon est coupée.
- * En fin de flux, le reliquat sans '\n' sort. */
-static char *lr_line(linereader_t *lr)
-{
-    char  *p  = lr->buf + lr->off;
-    size_t n  = lr->len - lr->off;
-    char  *nl = memchr(p, '\n', n);
-    if (nl)
-        n = (size_t)(nl - p) + 1;
-    else if (n < LR_BUF && !(lr->eof && n > 0))
-        return NULL;
-    lr->off += n;
-    p[nl ? n - 1 : n] = '\0';
-    return p;
-}
 
 /* --- Throttle de la sortie 0183 (limite de débit par type de phrase) ---
  * Clé = (PGN, type) et NON le type seul. Deux PGN différents peuvent produire

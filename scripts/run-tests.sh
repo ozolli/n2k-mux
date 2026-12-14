@@ -37,7 +37,7 @@ run_case() {                      # run_case <nom> <commande...>
 # ---- 1. testeurs unitaires ------------------------------------------------
 say "== testeurs unitaires =="
 UNITS="test_registry test_nmea0183 test_config test_arbiter test_mapper
-       test_aisdedup test_sources test_stats test_netout test_ydraw
+       test_aisdedup test_sources test_stats test_netout test_linereader test_ydraw
        test_inimerge test_polar test_sha256"
 for t in $UNITS; do
   if [ -x "./$t" ]; then
@@ -335,6 +335,19 @@ a=$(sed -n "s/^AISRE=',(\(.*\)),'$/\1/p" n2k-mux-sim-run | tr '|' '\n' | sort -n
 b=$(sed -n '/^bool config_pgn_is_ais/,/^}/p' src/config.c | grep -o '1[0-9]\{5\}' | sort -n | tr '\n' ' ')
 if [ -n "$a" ] && [ "$a" = "$b" ]; then ok "AIS réel : PGN filtrés = liste AIS de config.c"
 else ko "AIS réel : liste de PGN divergente (script : $a / config.c : $b)"; fi
+# Filtre CAN noyau de candump, construit par le script à partir d'AISRE : on le
+# reconstruit tel que le script le fait, puis on décode chaque ID:MASQUE en PGN.
+f=$(AISRE=$(sed -n "s/^AISRE='\(.*\)'$/\1/p" n2k-mux-sim-run) bash -c \
+      "$(sed -n '/^CANFILT=""/,/^CANFILT="\$CANFILT,00EE/p' n2k-mux-sim-run); printf '%s' \"\$CANFILT\"")
+c=$(printf '%s\n' "$f" | tr ',' '\n' | while IFS=: read -r id m; do
+      [ -n "$id" ] || continue
+      if [ "$m" = 03FFFF00 ]; then echo $(( 0x$id >> 8 )); else echo "$(( 0x$id >> 8 ))/$m"; fi
+    done | sort -n | tr '\n' ' ')
+if [ -n "$b" ] && [ "$c" = "60928/03FF0000 126996 $b" ]; then
+  ok "AIS réel : filtre CAN noyau = liste AIS + identités"
+else
+  ko "AIS réel : filtre CAN noyau inattendu ($c)"
+fi
 
 # ---- 3 sexies. Cap en « auto » = pilote au vent ----------------------------
 say "== cap auto : pilote au vent =="

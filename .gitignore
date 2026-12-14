@@ -18,6 +18,7 @@ build/
 /test_aisdedup
 /test_stats
 /test_netout
+/test_linereader
 /test_ydraw
 /test_inimerge
 /test_polar

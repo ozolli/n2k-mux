@@ -26,11 +26,14 @@
 
 #include "ydraw.h"
 #include "netout.h"
+#include "linereader.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <signal.h>
+#include <errno.h>
+#include <unistd.h>
 
 /* Taille max d'un message N2K fast-packet réassemblé (octets de données). */
 #define N2K_MAX_DATA 223
@@ -81,6 +84,24 @@ static int parse_actisense(const char *line, int *prio, int *pgn, int *src,
     return 1;
 }
 
+/* Trames d'UNE lecture, regroupées pour un seul envoi par client. */
+typedef struct {
+    char          b[8192];
+    size_t        n;
+    unsigned long frames;          /* trames dans le lot */
+} batch_t;
+
+/* Envoie le lot, nouveaux clients acceptés d'abord (cadencé, cf. netout) :
+ * un client qui vient de se connecter reçoit ce lot. */
+static void batch_send(netout_t *no, batch_t *bt, unsigned long *n_frames)
+{
+    netout_accept_tick(no);
+    if (bt->n > 0 && netout_broadcast(no, bt->b, bt->n) > 0)
+        *n_frames += bt->frames;
+    bt->n = 0;
+    bt->frames = 0;
+}
+
 int main(int argc, char **argv)
 {
     int port = 2600;
@@ -102,33 +123,46 @@ int main(int argc, char **argv)
     }
     fprintf(stderr, "ydraw-bridge : YDRAW sur TCP port %d (single-frame + fast-packet)\n", no.port);
 
-    char line[4096];
+    /* Trames d'UNE lecture regroupées en un seul envoi par client, au lieu
+     * d'un envoi par trame : sur le flux du simulateur (une rafale par cycle),
+     * 8 fois moins de sendto et de petits paquets TCP. Aucun retard ajouté :
+     * le lot part dès que l'entrée est épuisée, AVANT d'attendre la suite. */
+    static linereader_t lr;          /* 64 Ko : statique */
+    batch_t bt = { .n = 0 };
     unsigned long n_in = 0, n_frames = 0;
-    int seq = 0;                         /* compteur de séquence fast-packet (0..7) */
-    while (fgets(line, sizeof line, stdin)) {
-        netout_accept_tick(&no);
-        int prio, pgn, src, dst, len;
-        uint8_t data[N2K_MAX_DATA];
-        if (!parse_actisense(line, &prio, &pgn, &src, &dst, data, &len))
-            continue;
-        n_in++;
-        uint32_t id = ydraw_encode_id(prio, pgn, src, dst);
-        char out[YDRAW_MAX_LEN];
-        uint32_t tod = ydraw_tod_ms_now();
-
-        if (len <= 8) {                  /* single-frame : une trame directe */
-            int m = ydraw_format(out, sizeof out, id, data, len, tod);
-            if (m > 0 && netout_broadcast(&no, out, (size_t)m) > 0)
-                n_frames++;
-        } else {                         /* fast-packet : re-fragmentation */
-            int frames = ydraw_fastpacket_frames(len);
+    int seq = 0;                     /* compteur de séquence fast-packet (0..7) */
+    for (;;) {
+        char *line;
+        while ((line = lr_line(&lr)) != NULL) {
+            int prio, pgn, src, dst, len;
+            uint8_t data[N2K_MAX_DATA];
+            if (!parse_actisense(line, &prio, &pgn, &src, &dst, data, &len))
+                continue;
+            n_in++;
+            uint32_t id  = ydraw_encode_id(prio, pgn, src, dst);
+            uint32_t tod = ydraw_tod_ms_now();
+            /* single-frame : une trame ; fast-packet : re-fragmentation */
+            int frames = len <= 8 ? 1 : ydraw_fastpacket_frames(len);
             for (int idx = 0; idx < frames; idx++) {
-                int m = ydraw_format_fp(out, sizeof out, id, data, len, idx, seq, tod);
-                if (m > 0 && netout_broadcast(&no, out, (size_t)m) > 0)
-                    n_frames++;
+                char out[YDRAW_MAX_LEN];
+                int m = len <= 8 ? ydraw_format(out, sizeof out, id, data, len, tod)
+                                 : ydraw_format_fp(out, sizeof out, id, data, len, idx, seq, tod);
+                if (m <= 0)
+                    continue;
+                if (bt.n + (size_t)m > sizeof bt.b)   /* lot plein : il part */
+                    batch_send(&no, &bt, &n_frames);
+                memcpy(bt.b + bt.n, out, (size_t)m);
+                bt.n += (size_t)m;
+                bt.frames++;
             }
-            seq = (seq + 1) & 0x7;
+            if (len > 8)
+                seq = (seq + 1) & 0x7;
         }
+        batch_send(&no, &bt, &n_frames);   /* entrée épuisée : le lot part */
+        if (lr.eof)
+            break;
+        if (lr_fill(&lr, STDIN_FILENO) < 0 && errno != EINTR)
+            break;                   /* erreur de lecture (bloquante) */
     }
 
     netout_close(&no);

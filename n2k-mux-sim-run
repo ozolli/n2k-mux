@@ -106,18 +106,29 @@ CANDUMP="${CANDUMP:-/usr/bin/candump}"
 CANDUMP2ANALYZER="${CANDUMP2ANALYZER:-/usr/local/bin/candump2analyzer}"
 ANALYZER="${ANALYZER:-/usr/local/bin/analyzer}"
 AISRE=',(129038|129039|129040|129041|129793|129794|129795|129796|129797|129798|129801|129802|129809|129810),'
+# Filtre CAN appliqué PAR LE NOYAU (candump can0,ID:MASQUE,…) : seules les
+# trames AIS (+ identités 126996 et 60928, pour la dédup de --ais-json)
+# réveillent la branche. Sans lui, six processus traitaient TOUT le bus pour
+# n'en garder que l'AIS. ID 29 bits : le PGN occupe les bits 8-25. Les PGN AIS
+# et 126996 sont en PDU2 (masque du PGN entier) ; 60928 est en PDU1, l'octet
+# bas portant la destination (masque DP + PF seulement).
+CANFILT=""
+for p in $(printf '%s' "$AISRE" | tr -dc '0-9|' | tr '|' ' ') 126996; do
+  CANFILT="$CANFILT,$(printf '%08X' $((p << 8))):03FFFF00"
+done
+CANFILT="$CANFILT,00EE0000:03FF0000"
 if [ "$REAL_AIS" = "1" ] && [ -x "$CANDUMP" ] && [ -x "$CANDUMP2ANALYZER" ] \
    && [ -x "$ANALYZER" ]; then
   (
     while :; do
       if ip link show "$CANIF" >/dev/null 2>&1; then
         if [ -x "$YDRAW" ]; then
-          "$CANDUMP" "$CANIF" | "$CANDUMP2ANALYZER" \
+          "$CANDUMP" "$CANIF$CANFILT" | "$CANDUMP2ANALYZER" \
             | tee >(grep --line-buffered -E "$AISRE" > "$N2KFIFO") \
             | "$ANALYZER" -json -nv 2>/dev/null \
             | "$N2KMUX" --ais-json "$SIMCONF" > "$N2KDFIFO"
         else
-          "$CANDUMP" "$CANIF" | "$CANDUMP2ANALYZER" \
+          "$CANDUMP" "$CANIF$CANFILT" | "$CANDUMP2ANALYZER" \
             | "$ANALYZER" -json -nv 2>/dev/null \
             | "$N2KMUX" --ais-json "$SIMCONF" > "$N2KDFIFO"
         fi

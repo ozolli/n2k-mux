@@ -13,7 +13,7 @@ Once installed, you get four connection points:
 |---|---|---|
 | qtVlm **on the onboard PC** (local) | **`vcan0`** interface (socketcan) | native N2K |
 | qtVlm **over the network** (N2K) | `host:2700` (**TCP** NMEA source) | YDRAW |
-| Tablets / qtVlm in **NMEA 0183** | `host:10110` (TCP, + UDP) | 0183 |
+| Tablets / qtVlm in **NMEA 0183** | `host:10110` (TCP) | 0183 |
 | **Administer** (config, devices, load, simulator) | `http://host:8080/` | Web |
 
 > Recommended setup: an onboard PC (Linux) connected to the N2K bus through a
@@ -48,7 +48,7 @@ NMEA 2000 bus ── CAN adapter (PEAK) ── can0
    │   the retained  └─► TCP 2700   (network N2K, YDRAW: remote qtVlm)
    │   frames)
    │
-   └─► candump → analyzer → n2k-mux ──► kplex ──► TCP 10110 + UDP   (0183 → tablets)
+   └─► candump → analyzer → n2k-mux ──► kplex ──► TCP 10110         (0183 → tablets)
         (decodes, resolves identities,  └─► n2k-mux --ais-json → n2kd (AIS → !AIVDM)
          arbitrates, publishes "losers")
 ```
@@ -294,7 +294,8 @@ unchecked in this case.
 
 Same place (**Incoming → Network sources → TCP**), a *Server* with the IP of the
 onboard PC and **port = `10110`** (arbitrated instruments + AIS as already-merged
-`!AIVDM`). Port 10110 is also broadcast over **UDP** on the LAN.
+`!AIVDM`). UDP broadcast on the LAN is off by default (it woke every device on the
+network); uncomment the `[udp]` block of `kplex.conf` if a receiver needs it.
 
 ### Access from off the boat
 

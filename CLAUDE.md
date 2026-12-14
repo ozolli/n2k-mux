@@ -11,7 +11,10 @@ object per line) and process NMEA 2000 messages.
 Modules (a)–(g) are implemented (parser → registry → nmea0183 → config → arbiter
 → daemon → web), plus des modules de service : `inimerge` (fusion INI sans perte
 de commentaires, utilisé par l'UI web), `atomicfile` (`file_replace` : écriture
-temporaire + rename, partagée par le daemon, l'UI web et le simulateur), `polar` (polaires qtVlm + interpolation,
+temporaire + rename, partagée par le daemon, l'UI web et le simulateur ; le
+répertoire parent n'est créé que s'il manque), `linereader` (lecture de lignes
+sans stdio : sait qu'aucune ligne n'attend, utilisé par n2k-mux et
+ydraw-bridge), `polar` (polaires qtVlm + interpolation,
 utilisé par le simulateur et l'UI web) et `netout`/`ydraw` (flux N2K réseau). The final binary `n2k-mux` runs the full
 pipeline and is validated live on the bench. Each module ships its own test
 harness (`test_*`). The Makefile and source comments are written incrementally
@@ -61,6 +64,29 @@ rafale en un seul write, moins de réveils de kplex). Le mapper écrit chaque
 phrase directement dans sa case de sortie (`map_out_t.s[]` = `nmea_t`, longueur
 connue, plus de recopie ni de strlen). n2k-filter et ydraw-bridge tentaient un
 accept() à CHAQUE trame : `netout_accept_tick` le limite à 5 par seconde.
+
+**Énergie de la chaîne** (2026-12-14, mesure par processus sur le banc, CPU et
+réveils via /proc sur 60 s) : la chaîne simulée prenait ~45 ms de CPU par
+seconde, surtout en RÉVEILS et appels système (chaque processus d'un pipeline
+se réveille à chaque ligne), plus en calcul. Corrigé :
+- branche AIS réel (n2k-mux-sim-run) : filtre CAN dans le NOYAU (`candump
+  can0,ID:MASQUE,…`, construit depuis AISRE, vérifié par `make test`) — seules
+  les trames AIS + identités (126996, 60928) réveillent ses six processus ;
+  vérifié 30 s sur le bus réel : exactement les trames AIS du flux complet,
+  PGN par PGN. L'AIS fait ~60 % des trames du bus : −40 % sur cette branche ;
+- ydraw-bridge : trames d'une même lecture envoyées en UN envoi par client
+  (sendto 2 938 → 348 en 20 s, deux clients), clients acceptés avant chaque
+  lot. Lecture par linereader : le lot part dès que l'entrée est épuisée,
+  sans retard ajouté. Flux YDRAW identique trame pour trame ;
+- n2k-sim : une écriture par CYCLE et par flux au lieu d'une par ligne
+  (write 1 120 → 188 en 10 s), en lignes ENTIÈRES et ≤ PIPE_BUF par write :
+  n2k.fifo a deux écrivains (simulateur + AIS réel), une écriture plus grande
+  ou coupée pourrait s'entremêler ;
+- kplex : diffusion UDP 255.255.255.255 coupée dans kplex.conf.example (elle
+  réveillait tous les appareils du LAN ; rien ne lisait l'UDP, tout est en TCP).
+Écartés après mesure : pré-filtre des PGN dans --ais-json (l'analyse ne coûte
+plus que ~0,06 ms/s, le reste est du réveil) ; regroupement dans n2k-filter (sur
+le bus réel les trames arrivent une à une, grouper = retarder).
 
 Run the parser test harness by piping JSONL into it (it reads stdin):
 
@@ -274,7 +300,8 @@ qtVlm réassemble) ; (b) `analyzer -json -nv` → n2k-mux --ais-json À PART (re
 propre : adresses réelles et simulées se télescoperaient) → n2kd.fifo. n2kd lit
 désormais un FIFO (`<>`, il garde un écrivain : pas d'EOF quand un écrivain
 redémarre) où écrivent les deux --ais-json, une ligne par write() (lignes <
-PIPE_BUF, pas de mélange). Pas d'ISO Request : identité inconnue = passe la
+PIPE_BUF, pas de mélange). candump filtre dans le NOYAU (AIS + 126996/60928
+seulement, cf. Énergie de la chaîne). Pas d'ISO Request : identité inconnue = passe la
 dédup tant qu'elle est seule sur ce MMSI. Branche NON critique, hors PIDS,
 relancée toutes les 5 s (bus absent : simulateur seul). Le reste du bus est
 ignoré : la position du Veratron contredirait le bateau simulé. `REAL_AIS=0`
@@ -562,6 +589,7 @@ Modules prévus (ordre d'implémentation) :
                 format actisense sur stdin et sert en YDRAW/TCP. Single-frame (len≤8)
                 en une trame ; fast-packet (len>8, déjà réassemblé par actisense :
                 AIS, GNSS 129029…) RE-FRAGMENTÉ en trames CAN (qtVlm réassemble).
+                Trames d'une même lecture envoyées en un seul envoi par client.
                 Permet de valider la réception N2K de qtVlm AVANT socketcan/PEAK :
                   actisense-serial ... | tee >(ydraw-bridge --port 2600) | analyzer -json | n2k-mux ...
                 puis dans qtVlm : source NMEA TCP → <o3nav>:2600.
@@ -716,7 +744,8 @@ NGX-1 en mode TRANSFER (N2K brut, 230400) — surtout PAS Convert
   → analyzer -json -nv          (-nv requis par n2kd ; notre parser le gère)
   → tee ─┬→ n2k-mux conf --tx tx.fifo --sources sources.json --stats stats.json ─┐ (instruments → stdin kplex)
          └→ n2k-mux --ais-json conf → n2kd  (AIS → TCP 2599) ─┘
-  → kplex (mode=foreground : lit stdin + client tcp 2599) → TCP 10110 / UDP / log
+  → kplex (mode=foreground : lit stdin + client tcp 2599) → TCP 10110 / log
+    (diffusion UDP coupée par défaut : elle réveillait tout le LAN)
   → qtVlm (0183 sur 10110 ET/OU N2K sur 2700), tablettes
 
 Tout est lancé par n2k-mux.service ; kplex est le DERNIER maillon du pipeline
