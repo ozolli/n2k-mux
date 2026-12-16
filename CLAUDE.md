@@ -608,6 +608,11 @@ Modules prévus (ordre d'implémentation) :
                 `curl --compressed` pour la lire ; make test vérifie qu'elle se
                 décompresse octet pour octet en src/web_page.html. La page de
                 connexion (LOGIN) reste une chaîne C non compressée.
+                Favicon (2026-12-16) : src/favicon.ico VERSIONNÉ, produit par
+                scripts/make_favicon.py (Pillow + Liberation Sans, à relancer
+                seulement si le dessin change ; sortie reproductible), embarqué
+                tel quel (od → build/favicon.h, ~4 Ko), servi par GET
+                /favicon.ico AVANT le contrôle d'accès (page de login comprise).
                 Mono-client séquentiel (outil d'admin) ; tampons fixes, zéro alloc.
                 Endpoints : GET / (page), GET /api/sources|stats|busmap (relaie
                 les JSON du daemon), GET /api/rules (INI parsé → JSON structuré :

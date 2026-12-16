@@ -686,6 +686,9 @@ mob = 1
   webup admin:pw1
   case "$(curl -s "$U/")" in *"action='/login'"*) ok "connexion : page de login sans cookie" ;;
     *) ko "connexion : pas de page de login" ;; esac
+  curl -s -o "$WD/f.ico" "$U/favicon.ico"
+  cmp -s "$WD/f.ico" src/favicon.ico && ok "favicon : servi sans connexion, identique à src/favicon.ico" \
+    || ko "favicon : absent ou différent"
   hdr=$(curl -s -D - -o /dev/null "$U/api/sim")
   case "$hdr" in *" 401 "*) case "$hdr" in *WWW-Authenticate*) ko "connexion : 401 avec WWW-Authenticate (popup)" ;;
     *) ok "connexion : API 401 sans popup" ;; esac ;; *) ko "connexion : API sans 401" ;; esac

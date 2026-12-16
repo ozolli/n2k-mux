@@ -69,7 +69,13 @@ $(BUILD)/web_page.h: $(SRCDIR)/web_page.html | $(BUILD)
 	{ echo 'static const unsigned char PAGE_GZ[] = {'; \
 	  gzip -9n -c $< | od -An -v -tx1 | sed 's/ \([0-9a-f][0-9a-f]\)/0x\1,/g'; \
 	  echo '};'; } > $@.tmp && mv $@.tmp $@
-$(BUILD)/web.o: $(BUILD)/web_page.h
+# Favicon : src/favicon.ico (versionné, produit par scripts/make_favicon.py),
+# embarqué tel quel en tableau C, comme la page.
+$(BUILD)/favicon.h: $(SRCDIR)/favicon.ico | $(BUILD)
+	{ echo 'static const unsigned char FAVICON[] = {'; \
+	  od -An -v -tx1 $< | sed 's/ \([0-9a-f][0-9a-f]\)/0x\1,/g'; \
+	  echo '};'; } > $@.tmp && mv $@.tmp $@
+$(BUILD)/web.o: $(BUILD)/web_page.h $(BUILD)/favicon.h
 
 # --- Module (a) : parser jsonl + son testeur ---
 test_jsonl: $(JSONL_OBJ) $(BUILD)/test_jsonl.o

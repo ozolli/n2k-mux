@@ -6,6 +6,7 @@
  *
  * Mini serveur HTTP zéro-dépendance (C11) servant une SPA + des points d'API :
  *   GET  /              → page unique (src/web_page.html, embarquée en gzip)
+ *   GET  /favicon.ico   → icône (src/favicon.ico, embarquée), sans authentification
  *   GET  /api/sources   → relaie sources.json (produit par le daemon)
  *   GET  /api/stats     → relaie stats.json
  *   GET  /api/config    → contenu brut de l'INI
@@ -96,6 +97,10 @@ static char        g_token[2 * SHA256_LEN + 1] = "";
  * acceptent gzip ; un client qui ne le décode pas (curl sans --compressed)
  * reçoit des octets compressés. --- */
 #include "web_page.h"
+/* Icône de l'onglet : src/favicon.ico (scripts/make_favicon.py), embarquée par
+ * le Makefile (build/favicon.h, FAVICON). Servie sans authentification : la page
+ * de connexion l'affiche aussi, et elle ne dit rien du bord. */
+#include "favicon.h"
 
 /* Page de connexion : remplace le popup HTTP Basic du navigateur. Langue et
  * thème repris du localStorage de la page principale (même origine). Erreur
@@ -105,6 +110,7 @@ static const char LOGIN[] =
 "<!DOCTYPE html><html lang='fr'><head><meta charset='utf-8'>\n"
 "<meta name='viewport' content='width=device-width,initial-scale=1'>\n"
 "<title>n2k-mux</title>\n"
+"<link rel='icon' href='/favicon.ico'>\n"
 "<style>\n"
 ":root{--bg:#0f1216;--fg:#d8dee5;--panel:#161b22;--border:#2a313a;--muted:#8b949e;--accent:#58a6ff;--inbg:#0b0e12;--active:#1f6feb;--errfg:#ff7b72}\n"
 "body.light{--bg:#fff;--fg:#1b2430;--panel:#f3f5f8;--border:#cfd8e3;--muted:#5b6675;--accent:#0b62d6;--inbg:#fff;--errfg:#b42318}\n"
@@ -948,6 +954,10 @@ static void handle_client(int fd)
     int is_login = strcmp(method, "POST") == 0 && strcmp(path, "/login") == 0;
     if (strcmp(path, "/logout") == 0) {
         send_redirect(fd, "/", "n2k_auth=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");
+        return;
+    }
+    if (strcmp(method, "GET") == 0 && strcmp(path, "/favicon.ico") == 0) {
+        send_resp(fd, 200, "OK", "image/x-icon", (const char *)FAVICON, sizeof FAVICON);
         return;
     }
     if (!is_login && !authed(req) && !trusted(fd, req)) {
