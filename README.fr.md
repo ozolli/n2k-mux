@@ -543,6 +543,7 @@ en YDRAW/TCP (qtVlm réseau).
 ```
 n2k-mux-web [config.ini] [--sources P] [--stats P] [--busmap P] [--port N] [--bind ADDR]
             [--reload-cmd CMD] [--auth user:pass] [--allow-anonymous] [--secret F]
+            [--trust-ip IP,...]
             [--sim-control P] [--sim-state P] [--polar-dir D] [--sim-start CMD] [--sim-stop CMD]
 ```
 
@@ -551,7 +552,12 @@ l'environnement) active l'authentification (page de connexion + cookie de sessio
 HTTP Basic toujours accepté pour les scripts) ; un `--bind` non local sans elle est
 refusé, sauf `--allow-anonymous`. `--secret` : secret de signature du cookie (0600,
 créé s'il manque ; défaut `$STATE_DIRECTORY/web_secret`, sinon
-`/var/lib/n2k-mux/web_secret`). `--sim-control` (défaut
+`/var/lib/n2k-mux/web_secret`). `--trust-ip` (ou `N2K_MUX_WEB_TRUST_IP` ; service :
+`WEB_TRUST_IP` dans `/etc/default/n2k-mux`) admet des adresses IPv4 **sans mot de
+passe, avec tous les droits** : pour un écran du bord sans clavier (MFD). La
+confiance repose sur l'adresse seule (bail DHCP fixe, LAN maîtrisé) ; seul un nom
+d'hôte local est accepté (IP, sans point, `.local`, `.lan`…), contre le DNS
+rebinding, et un POST exige toujours l'en-tête `X-N2K-Mux`. `--sim-control` (défaut
 `/etc/n2k-mux/sim.ctl`) et `--sim-state` (défaut `/run/n2k-mux/sim.state`) sont les
 fichiers de pilotage et d'état déduit du simulateur, `--polar-dir` le dossier des
 polaires. `--sim-start` / `--sim-stop` sont les commandes de bascule (le service

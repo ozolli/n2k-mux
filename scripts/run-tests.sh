@@ -672,9 +672,10 @@ mob = 1
   # Connexion : page de login (plus de popup), cookie de session, curl -u.
   WD=$(mktemp -d)
   printf '[output]\ntalker = II\n' > "$WD/c.ini"
-  webup() {   # webup <user:pass>
-    ./n2k-mux-web "$WD/c.ini" --port "$PORT" --auth "$1" --secret "$WD/st/web_secret" \
-      --sim-control "$WD/sim.ctl" --sim-state "$WD/st.state" >/dev/null 2>&1 &
+  webup() {   # webup <user:pass> [options en plus]
+    a=$1; shift
+    ./n2k-mux-web "$WD/c.ini" --port "$PORT" --auth "$a" --secret "$WD/st/web_secret" \
+      --sim-control "$WD/sim.ctl" --sim-state "$WD/st.state" "$@" >/dev/null 2>&1 &
     WPID=$!
     for _ in 1 2 3 4 5 6 7 8 9 10; do
       curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break
@@ -723,6 +724,33 @@ mob = 1
   code=$(curl -s -o /dev/null -w '%{http_code}' -b "$C" "$U/api/sim")
   [ "$code" = 401 ] && ok "connexion : cookie invalidé par un nouveau mot de passe" || ko "connexion : ancien cookie encore valide ($code)"
   webdown
+  # Adresse de confiance (--trust-ip) : écran du bord sans clavier, admis sans
+  # mot de passe, mais seulement sous un nom d'hôte local (DNS rebinding).
+  webup admin:pw1 --trust-ip 10.9.9.9,127.0.0.1
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$U/api/sim")
+  [ "$code" = 200 ] && ok "confiance : API sans mot de passe" || ko "confiance : API → $code"
+  case "$(curl -s --compressed "$U/")" in *"id='logout'"*) ok "confiance : page principale sans connexion" ;;
+    *) ko "confiance : page de login servie" ;; esac
+  for h in o3nav o3nav.local 10.3.0.2:8080 localhost; do
+    code=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: $h" "$U/api/sim")
+    [ "$code" = 200 ] && ok "confiance : nom local « $h » admis" || ko "confiance : nom local « $h » → $code"
+  done
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: piege.example.com' "$U/api/sim")
+  [ "$code" = 401 ] && ok "confiance : nom public refusé (DNS rebinding)" || ko "confiance : nom public → $code"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -X POST --data-binary 'enabled = 1
+' "$U/api/sim")
+  [ "$code" = 403 ] && ok "confiance : POST toujours soumis à X-N2K-Mux" || ko "confiance : POST sans en-tête → $code"
+  webdown
+  webup admin:pw1 --trust-ip 10.9.9.9
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$U/api/sim")
+  [ "$code" = 401 ] && ok "confiance : autre adresse toujours soumise au mot de passe" || ko "confiance : autre adresse → $code"
+  webdown
+  N2K_MUX_WEB_TRUST_IP=127.0.0.1 webup admin:pw1
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$U/api/sim")
+  [ "$code" = 200 ] && ok "confiance : lue dans N2K_MUX_WEB_TRUST_IP" || ko "confiance : variable d'environnement ignorée ($code)"
+  webdown
+  ./n2k-mux-web "$WD/c.ini" --port "$PORT" --trust-ip 10.3.0.999 >/dev/null 2>&1
+  [ $? = 2 ] && ok "confiance : adresse invalide refusée au démarrage" || ko "confiance : adresse invalide acceptée"
   rm -rf "$WD"
   # Page servie en gzip (compressée au build) : en-tête annoncé, et la page
   # décompressée est OCTET POUR OCTET src/web_page.html.

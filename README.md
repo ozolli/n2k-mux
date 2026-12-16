@@ -536,6 +536,7 @@ arbitrated stream as YDRAW/TCP (network qtVlm).
 ```
 n2k-mux-web [config.ini] [--sources P] [--stats P] [--busmap P] [--port N] [--bind ADDR]
             [--reload-cmd CMD] [--auth user:pass] [--allow-anonymous] [--secret F]
+            [--trust-ip IP,...]
             [--sim-control P] [--sim-state P] [--polar-dir D] [--sim-start CMD] [--sim-stop CMD]
 ```
 
@@ -543,7 +544,13 @@ Defaults: port 8080, bind `127.0.0.1`. `--auth` (or `N2K_MUX_WEB_AUTH` in the
 environment) enables authentication (sign-in page + session cookie, HTTP Basic
 still accepted for scripts); a non-local `--bind` without it is refused unless
 `--allow-anonymous`. `--secret` is the cookie signing secret (0600, created if
-absent; default `$STATE_DIRECTORY/web_secret`, else `/var/lib/n2k-mux/web_secret`). `--sim-control` (default `/etc/n2k-mux/sim.ctl`)
+absent; default `$STATE_DIRECTORY/web_secret`, else `/var/lib/n2k-mux/web_secret`).
+`--trust-ip` (or `N2K_MUX_WEB_TRUST_IP`; service: `WEB_TRUST_IP` in
+`/etc/default/n2k-mux`) admits IPv4 addresses **without a password, with full
+rights**: for a keyboard-less onboard display (MFD). Trust rests on the address
+alone (fixed DHCP lease, controlled LAN); only a local host name is accepted (IP,
+dot-less, `.local`, `.lan`…) against DNS rebinding, and a POST still requires the
+`X-N2K-Mux` header. `--sim-control` (default `/etc/n2k-mux/sim.ctl`)
 and `--sim-state` (default `/run/n2k-mux/sim.state`) are the simulator's control and
 derived-state files, `--polar-dir` the polar folder. `--sim-start` / `--sim-stop` are
 the switch commands (the service passes `n2k-mux-switch sim` / `real`; set

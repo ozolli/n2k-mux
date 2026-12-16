@@ -683,6 +683,13 @@ Modules prévus (ordre d'implémentation) :
                 auth n'est configurée : l'interface écrit la config et déclenche le
                 reload, elle ne s'ouvre pas au réseau sans mot de passe. Dérogation
                 explicite : --allow-anonymous.
+                --trust-ip IP,... (env N2K_MUX_WEB_TRUST_IP ; service WEB_TRUST_IP,
+                2026-12-16, pour le MFD B&G sans clavier) : adresses IPv4 admises
+                SANS mot de passe, tous droits (choix de l'utilisateur), via
+                getpeername dans handle_client. Seulement sous un nom d'hôte local
+                (host_local : IP, sans point, .local/.lan/.home.arpa/.internal),
+                sinon une page piégée dans le navigateur de l'écran hériterait de
+                la confiance (DNS rebinding). X-N2K-Mux reste exigé sur les POST.
                 Pont daemon→web : module sources (src/sources.{h,c}, testeur
                 ./test_sources) → JSON (défaut /run/n2k-mux/sources.json) ; chaque
                 source porte sa liste de PGN publiés (registry suit pgn→compteur

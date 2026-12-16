@@ -46,6 +46,7 @@
 #include <sys/stat.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <strings.h>
 
 #define REQ_MAX   65536   /* requête (en-têtes + corps INI) */
 #define WEB_MAX_PENDING 32 /* connexions acceptées en attente de leur requête */
@@ -71,6 +72,13 @@ static const char *g_sim_start   = NULL;
 static const char *g_sim_stop    = NULL;
 #define AUTH_RAW_MAX 256                   /* longueur max acceptée de "user:pass" */
 static const char *g_auth        = NULL;   /* "user:pass" attendu (NULL = pas d'auth) */
+/* --trust-ip : adresses IPv4 admises SANS mot de passe, avec tous les droits.
+ * Pour un écran du bord sans clavier (MFD) qui ne peut pas taper le mot de
+ * passe. La confiance repose sur l'adresse SEULE : un appareil du LAN qui la
+ * prendrait aurait les mêmes droits. */
+#define TRUST_MAX 8
+static struct in_addr g_trust[TRUST_MAX];
+static int            g_ntrust = 0;
 static char        g_auth_b64[352];        /* base64 du credential (>= 4*ceil(256/3)+1) */
 /* Session : cookie n2k_auth = HMAC-SHA256(secret serveur, "user:pass"), en
  * hexadécimal. Le secret vit dans un fichier 0600 (--secret, défaut
@@ -298,6 +306,69 @@ static int authed(const char *req)
     }
     tok[i] = '\0';
     return ct_eq(tok, g_auth_b64);
+}
+
+/* Nom d'hôte de la requête local ? Adresse IP, localhost, nom sans point
+ * (o3nav) ou en .local/.lan/.home.arpa/.internal/.localhost : des noms qui ne
+ * s'achètent pas. Sans ce contrôle, une page piégée ouverte DANS le navigateur
+ * d'un appareil de confiance, servie par un domaine public qui se résout
+ * ensuite vers ce serveur (DNS rebinding), serait « de même origine » et
+ * hériterait de la confiance accordée à l'adresse de l'appareil. */
+static int host_local(const char *req)
+{
+    const char *end = strstr(req, "\r\n\r\n");
+    const char *h = strcasestr(req, "\r\nHost:");
+    if (!h || (end && h > end)) return 1;      /* sans Host : pas un navigateur */
+    h += 7;
+    while (*h == ' ' || *h == '\t') h++;
+    char host[256]; size_t n = 0;
+    while (h[n] && h[n] != '\r' && h[n] != '\n' && h[n] != ' ' && n < sizeof host - 1) {
+        host[n] = h[n]; n++;
+    }
+    host[n] = '\0';
+    if (host[0] == '[') return 1;              /* IPv6 littérale */
+    char *c = strchr(host, ':');
+    if (c) *c = '\0';
+    if (host[strspn(host, "0123456789.")] == '\0' || !strchr(host, '.')) return 1;
+    if (strcasecmp(host, "localhost") == 0) return 1;
+    static const char *const ok[] = { ".localhost", ".local", ".lan", ".home.arpa", ".internal" };
+    size_t l = strlen(host);
+    for (size_t i = 0; i < sizeof ok / sizeof *ok; i++) {
+        size_t k = strlen(ok[i]);
+        if (l > k && strcasecmp(host + l - k, ok[i]) == 0) return 1;
+    }
+    return 0;
+}
+
+/* Requête d'une adresse de confiance (--trust-ip), sous un nom d'hôte local ? */
+static int trusted(int fd, const char *req)
+{
+    if (g_ntrust == 0) return 0;
+    struct sockaddr_in p; socklen_t l = sizeof p;
+    if (getpeername(fd, (struct sockaddr *)&p, &l) != 0 || p.sin_family != AF_INET) return 0;
+    for (int i = 0; i < g_ntrust; i++)
+        if (p.sin_addr.s_addr == g_trust[i].s_addr) return host_local(req);
+    return 0;
+}
+
+/* Liste « a.b.c.d,e.f.g.h » (virgules ou espaces) → g_trust. Vide : aucune. */
+static int parse_trust(const char *list)
+{
+    char buf[256];
+    if (strlen(list) >= sizeof buf) {
+        fprintf(stderr, "--trust-ip : liste trop longue\n"); return 0;
+    }
+    snprintf(buf, sizeof buf, "%s", list);
+    for (char *t = strtok(buf, ", \t"); t; t = strtok(NULL, ", \t")) {
+        if (g_ntrust >= TRUST_MAX) {
+            fprintf(stderr, "--trust-ip : %d adresses au plus\n", TRUST_MAX); return 0;
+        }
+        if (inet_pton(AF_INET, t, &g_trust[g_ntrust]) != 1) {
+            fprintf(stderr, "--trust-ip : adresse IPv4 invalide : %s\n", t); return 0;
+        }
+        g_ntrust++;
+    }
+    return 1;
 }
 
 /* Relaie un fichier JSON ; {} si absent (le daemon ne l'a pas encore écrit). */
@@ -869,16 +940,17 @@ static void handle_client(int fd)
     char method[8] = "", path[256] = "";
     sscanf(req, "%7s %255s", method, path);
 
-    /* Accès : cookie de session posé par la page de connexion, ou HTTP Basic
-     * (curl -u, scripts). Sans l'un ni l'autre, la page principale est
-     * remplacée par la page de connexion et l'API répond 401. */
+    /* Accès : cookie de session posé par la page de connexion, HTTP Basic
+     * (curl -u, scripts) ou adresse de confiance (--trust-ip). Sans l'un des
+     * trois, la page principale est remplacée par la page de connexion et
+     * l'API répond 401. */
     int is_page  = strcmp(path, "/") == 0 || strncmp(path, "/?", 2) == 0;
     int is_login = strcmp(method, "POST") == 0 && strcmp(path, "/login") == 0;
     if (strcmp(path, "/logout") == 0) {
         send_redirect(fd, "/", "n2k_auth=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");
         return;
     }
-    if (!is_login && !authed(req)) {
+    if (!is_login && !authed(req) && !trusted(fd, req)) {
         if (strcmp(method, "GET") == 0 && is_page)
             send_resp(fd, 200, "OK", "text/html; charset=utf-8", LOGIN, sizeof LOGIN - 1);
         else
@@ -978,6 +1050,7 @@ static void handle_client(int fd)
 int main(int argc, char **argv)
 {
     const char *bind_addr = "127.0.0.1", *port_s = "8080", *polar_dir = NULL;
+    const char *trust_s = NULL;
     int allow_anon = 0;   /* --allow-anonymous : écoute réseau sans auth, assumée */
     const struct { const char *opt; const char **dst; } OPT[] = {
         { "--sources", &g_sources_path }, { "--stats", &g_stats_path },
@@ -986,7 +1059,7 @@ int main(int argc, char **argv)
         { "--auth", &g_auth },            { "--secret", &g_secret_path },
         { "--sim-control", &g_sim_path }, { "--sim-state", &g_sim_state },
         { "--polar-dir", &polar_dir },    { "--sim-start", &g_sim_start },
-        { "--sim-stop", &g_sim_stop },
+        { "--sim-stop", &g_sim_stop },    { "--trust-ip", &trust_s },
     };
 
     for (int i = 1; i < argc; i++) {
@@ -1007,6 +1080,10 @@ int main(int argc, char **argv)
                 "  --auth        exige une authentification HTTP Basic (user:pass)\n"
                 "                (ou variable d'environnement N2K_MUX_WEB_AUTH)\n"
                 "  --allow-anonymous  autorise l'écoute réseau SANS authentification\n"
+                "  --trust-ip IP,...  adresses IPv4 admises SANS mot de passe, avec tous\n"
+                "                les droits (écran du bord sans clavier) ; nom d'hôte\n"
+                "                local exigé (anti DNS rebinding). Ou variable\n"
+                "                d'environnement N2K_MUX_WEB_TRUST_IP\n"
                 "  --secret F         secret du cookie de session (0600, créé au besoin ;\n"
                 "                défaut $STATE_DIRECTORY/web_secret, sinon /var/lib/n2k-mux)\n"
                 "  --sim-control P    fichier de pilotage du simulateur\n"
@@ -1031,6 +1108,9 @@ int main(int argc, char **argv)
         if (home && home[0])
             snprintf(g_polar_dir, sizeof g_polar_dir, "%s/.qtVlm/polar", home);
     }
+
+    if (!trust_s) trust_s = getenv("N2K_MUX_WEB_TRUST_IP");
+    if (trust_s && !parse_trust(trust_s)) return 2;
 
     /* Le credential peut venir de l'environnement plutôt que de la ligne de
      * commande : argv est lisible par tout utilisateur local via /proc. */
@@ -1090,6 +1170,11 @@ int main(int argc, char **argv)
     fprintf(stderr, "n2k-mux-web : http://%s:%d/  (config: %s, auth: %s)\n",
             bind_addr, port, g_cfg_path ? g_cfg_path : "(aucune)",
             g_auth ? "oui" : "non");
+    for (int i = 0; i < g_ntrust; i++) {
+        char ip[INET_ADDRSTRLEN];
+        inet_ntop(AF_INET, &g_trust[i], ip, sizeof ip);
+        fprintf(stderr, "n2k-mux-web : adresse de confiance, sans mot de passe : %s\n", ip);
+    }
 
     /* Boucle par poll : une connexion acceptée est mise EN ATTENTE et n'est
      * servie que lorsque sa requête arrive. L'ancien accept → recv bloquant
