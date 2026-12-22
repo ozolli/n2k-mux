@@ -22,8 +22,7 @@
  * Usage : n2k-mux [config.ini] [--tx CHEMIN] [--tx-interval SEC] [--no-0183] [-v]
  *
  * Le flux 0183 sort sur stdout (vers kplex). --no-0183 désactive toute génération
- * 0183 : l'arbitrage tourne encore (registre, sources, stats), prélude au futur
- * flux N2K arbité (qtVlm lit le N2K natif) qui réutilisera le module netout.
+ * 0183 : l'arbitrage tourne encore (registre, sources, stats, perdants).
  */
 
 #include "jsonl.h"
@@ -64,9 +63,9 @@ static uint64_t now_ms(void)
 }
 
 /* Reload de la config sur SIGHUP : le handler ne fait que lever un drapeau, le
- * rechargement réel se fait dans la boucle (entre deux lignes). Avec signal(),
- * fgets n'est PAS interrompu (SA_RESTART) → la nouvelle config prend effet à la
- * ligne suivante ; sans objet pour un flux N2K vivant (jamais inactif). */
+ * rechargement réel se fait dans la boucle, entre deux lignes. Immédiat dans le
+ * mode principal (poll est interrompu) ; en --ais-json, à la ligne suivante
+ * (fgets ne l'est pas, signal() posant SA_RESTART). */
 static volatile sig_atomic_t g_reload = 0;
 static void on_hup(int sig) { (void)sig; g_reload = 1; }
 
@@ -206,7 +205,7 @@ static int emit_burst(const map_out_t *out, int pgn, const config_t *cfg,
     return wrote;
 }
 
-/* --- Liste des PERDANTS (pour le filtre N2K→N2K, incrément 3) ---------------
+/* --- Liste des PERDANTS (pour le filtre N2K→N2K, n2k-filter) ----------------
  * Un (pgn, src) est « perdant » s'il est rejeté par PRIORITÉ (supplanté par une
  * source plus prioritaire vivante) ou HORS-RÈGLE (source nommée mais absente de
  * la règle de ce PGN). Le daemon publie cette liste ; n2k-filter jette ces trames
@@ -220,6 +219,7 @@ static int emit_burst(const map_out_t *out, int pgn, const config_t *cfg,
  * message, et n2k-filter jetait par intermittence ses trames GAGNANTES. */
 #define DROP_MAX         256
 #define DROP_TIMEOUT_MS  8000u   /* entrée oubliée si non rafraîchie (> failover) */
+#define DROP_WRITE_MS     100u   /* écart minimal entre deux écritures */
 typedef struct {
     int      pgn, src;
     char     disc[CFG_DISC_LEN];
@@ -228,7 +228,10 @@ typedef struct {
 } drop_entry_t;
 typedef struct { drop_entry_t e[DROP_MAX]; int n; } dropset_t;
 
-static void dropset_update(dropset_t *ds, int pgn, int src, const char *disc,
+/* Retourne true si la liste publiée a pu changer : il faut alors l'écrire sans
+ * attendre la période, sinon n2k-filter jetait encore pendant plusieurs
+ * secondes les trames de la source de secours devenue gagnante. */
+static bool dropset_update(dropset_t *ds, int pgn, int src, const char *disc,
                            arb_result_t r, uint64_t now)
 {
     bool loser = (r == ARB_REJECT_PRIORITY || r == ARB_REJECT_NOT_IN_RULE);
@@ -238,16 +241,13 @@ static void dropset_update(dropset_t *ds, int pgn, int src, const char *disc,
         if (x->pgn == pgn && x->src == src && strcmp(x->disc, disc) == 0) { e = x; break; }
         if (!oldest || x->last < oldest->last) oldest = x;
     }
+    bool changed = !e || e->loser != loser;
     if (!e) {
-        if (!loser) {
-            /* Verdict « passe » : utile seulement si ce (pgn, src) a déjà un
-             * discriminant perdant, sinon rien à mémoriser. */
-            bool any = false;
-            for (int i = 0; i < ds->n && !any; i++)
-                any = ds->e[i].pgn == pgn && ds->e[i].src == src;
-            if (!any)
-                return;
-        }
+        /* Verdict « passe » : utile seulement si le PGN a des discriminants,
+         * dont un autre peut perdre. Mémorisé même si aucun n'a encore perdu,
+         * sinon la source gagnante serait publiée perdante au premier rejet. */
+        if (!loser && !disc[0])
+            return false;
         /* Table pleine : on évince la plus ancienne. Perdre un verdict
          * « passe » pourrait faire jeter une source gagnante ; perdre un
          * verdict ancien est sans conséquence (il aurait expiré). */
@@ -258,6 +258,7 @@ static void dropset_update(dropset_t *ds, int pgn, int src, const char *disc,
     }
     e->loser = loser;
     e->last  = now;
+    return changed;
 }
 
 /* Purge les entrées périmées puis écrit la liste (atomique tmp+rename). */
@@ -274,6 +275,9 @@ static int dropset_write(dropset_t *ds, const char *path, uint64_t now,
     int n = snprintf(buf, sizeof buf,
                      "# n2k-mux : trames à jeter par n2k-filter — perdants (pgn src) et\n"
                      "# PGN coupés en N2K (pgn -1 = toutes sources)\n");
+    /* PGN désactivés en sortie N2K ([output] no_n2k) : src -1 = wildcard. */
+    for (int i = 0; i < cfg->n_no_n2k; i++)
+        n += snprintf(buf + n, sizeof buf - (size_t)n, "%d -1\n", cfg->no_n2k_pgn[i]);
     for (int i = 0; i < ds->n; i++) {
         bool first = true, all_lose = true;
         for (int j = 0; j < ds->n; j++) {
@@ -285,10 +289,6 @@ static int dropset_write(dropset_t *ds, const char *path, uint64_t now,
         if (first && all_lose)
             n += snprintf(buf + n, sizeof buf - (size_t)n, "%d %d\n", ds->e[i].pgn, ds->e[i].src);
     }
-    /* PGN désactivés en sortie N2K ([output] no_n2k) : src -1 = wildcard. */
-    if (cfg)
-        for (int i = 0; i < cfg->n_no_n2k; i++)
-            n += snprintf(buf + n, sizeof buf - (size_t)n, "%d -1\n", cfg->no_n2k_pgn[i]);
     return file_replace(path, buf, (size_t)n);
 }
 
@@ -391,7 +391,7 @@ static int run_ais_json(config_t *cfg, const char *cfg_path, int verbose)
         uint32_t mmsi = 0;
         const char *s; double v;
         if (jsonl_get_str(&m, "User ID", &s))      mmsi = (uint32_t)strtoul(s, NULL, 10);
-        else if (jsonl_get_num(&m, "User ID", &v)) mmsi = (uint32_t)v;
+        else if (jsonl_get_num(&m, "User ID", &v) && v >= 0 && v <= UINT32_MAX) mmsi = (uint32_t)v;
         int src = m.has_src ? m.src : -1;
 
         bool fwd = (mmsi == 0 || src < 0)
@@ -512,6 +512,8 @@ int main(int argc, char **argv)
     uint64_t last_tx = 0;
     uint64_t last_sources = 0;
     dropset_t drop = {0};   /* perdants de l'arbitrage (publiés pour n2k-filter) */
+    bool     drop_dirty = false;     /* un verdict a changé depuis l'écriture */
+    uint64_t last_drop = 0;
     static busmap_t bm;     /* carte (pgn/disc)→sources pour l'UI (statique : ~64 Ko) */
     uint64_t last_stats = now_ms();
     if (tx_can_if) {
@@ -560,6 +562,7 @@ int main(int argc, char **argv)
                 /* ré-init des modules dépendants ; reg/thr/st = état runtime conservé */
                 arbiter_init(&arb, &cfg, &reg);
                 mapper_init(&mp, cfg.talker);
+                drop_dirty = losers_path != NULL;    /* no_n2k a pu changer */
             }
         }
 
@@ -573,9 +576,17 @@ int main(int argc, char **argv)
         if ((sources_path || losers_path || busmap_path) &&
             now - last_sources >= (uint64_t)sources_interval * 1000u) {
             if (sources_path) sources_write(&reg, sources_path);
-            if (losers_path)  dropset_write(&drop, losers_path, now, &cfg);
+            if (losers_path)  drop_dirty = true;     /* purge des entrées périmées */
             if (busmap_path)  busmap_write(&bm, busmap_path, now);
             last_sources = now;
+        }
+
+        /* perdants : dès qu'un verdict change (au plus toutes les DROP_WRITE_MS,
+         * un démarrage en produisant une rafale), et à chaque période */
+        if (drop_dirty && now - last_drop >= DROP_WRITE_MS) {
+            dropset_write(&drop, losers_path, now, &cfg);
+            drop_dirty = false;
+            last_drop = now;
         }
 
         /* statistiques de trafic / charge de bus estimée */
@@ -625,7 +636,7 @@ int main(int argc, char **argv)
             arb_decision_t d = arbiter_decide(&arb, &m, now);
             if (d.result == ARB_ACCEPT) n_accept++;
             if (losers_path && m.has_pgn && m.has_src)
-                dropset_update(&drop, m.pgn, m.src, d.discriminant, d.result, now);
+                drop_dirty |= dropset_update(&drop, m.pgn, m.src, d.discriminant, d.result, now);
             if (busmap_path)
                 busmap_observe(&bm, &m, &d, now);
 

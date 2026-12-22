@@ -52,7 +52,8 @@ void nmea_begin(nmea_t *s, const char *talker, const char *type);
 
 /* Ajoute des champs (chacun préfixé d'une virgule), décrits par `spec`, un
  * code par champ, les valeurs suivant dans l'ordre :
- *   fN  réel (double) à N décimales ; NaN → champ vide
+ *   fN  réel (double) à N décimales ; NaN → champ vide ; jamais « -0.0 »
+ *   gN  comme fN, pour un cap ou un angle : l'arrondi à 360 donne 0
  *   rN  réel (double) arrondi, en entier sur N chiffres ; NaN → vide
  *   wN  entier (int) sur N chiffres          i  entier (int)
  *   c   caractère (int ; 0 → vide)           =x caractère fixe x (sans valeur)

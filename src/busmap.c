@@ -2,21 +2,10 @@
 /* Copyright 2026 Olivier Zolli */
 
 #include "busmap.h"
+#include "strutil.h"
 #include <string.h>
 #include <stdio.h>
 #include "atomicfile.h"
-
-/* Échappe " et \ pour le JSON. */
-static void json_escape(char *dst, size_t sz, const char *src)
-{
-    size_t i = 0;
-    for (; src && *src && i + 2 < sz; src++) {
-        if (*src == '"' || *src == '\\')
-            dst[i++] = '\\';
-        dst[i++] = *src;
-    }
-    dst[i] = '\0';
-}
 
 /* Code court du statut d'arbitrage, pour le JSON / l'UI. */
 static const char *bm_status(int r)
@@ -47,7 +36,7 @@ void busmap_observe(busmap_t *bm, const jsonl_msg_t *m,
     if (!bm || !m || !m->has_pgn || !m->has_src)
         return;
     /* On ne cartographie que les unités d'arbitrage réelles : ni les PGN
-     * d'infrastructure, ni les messages exclus d'office (src<=0, PGN>=262144,
+     * d'infrastructure, ni les messages exclus d'office (src<0, PGN>=262144,
      * liste [ignore]). */
     if (is_infra_pgn(m->pgn) || (d && d->result == ARB_IGNORED))
         return;

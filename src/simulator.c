@@ -217,10 +217,12 @@ static void ctl_load(const char *path)
             v = NAN;
             char *end = NULL;
             double cv = strtod(val + 4, &end);
-            if (end && end != val + 4)
+            if (end && end != val + 4 && isfinite(cv))
                 vc = cv;
         } else {
             v = atof(val);
+            if (!isfinite(v))        /* « inf » : vaut auto, comme « nan » */
+                v = NAN;
         }
         /* les six entrées : valeur (NAN = auto) et centre de l'auto ; vitesses
          * en nœuds dans le fichier, en m/s ici */
@@ -410,9 +412,9 @@ static void polar_refresh(void)
 /* Normalise un cap dans [0, 360). */
 static double norm360(double a)
 {
-    while (a < 0.0)    a += 360.0;
-    while (a >= 360.0) a -= 360.0;
-    return a;
+    a = fmod(a, 360.0);              /* pas de boucle : sans fin si a est énorme */
+    if (a < 0.0) a += 360.0;
+    return a >= 360.0 ? 0.0 : a;     /* −1e-20 + 360 s'arrondit à 360 */
 }
 
 /* Composantes (nord, est) d'un vecteur donné par un cap et un module. */

@@ -10,16 +10,8 @@
  */
 
 #include "arbiter.h"
+#include "strutil.h"
 #include <string.h>
-
-static void cpy(char *dst, size_t sz, const char *src)
-{
-    if (!sz) return;
-    size_t i = 0;
-    for (; src[i] && i + 1 < sz; i++)
-        dst[i] = src[i];
-    dst[i] = '\0';
-}
 
 /* Champ porteur du discriminant pour ce PGN, ou NULL si le PGN n'en a pas. */
 static const char *discriminant_of(int pgn, const jsonl_msg_t *m)
@@ -40,13 +32,42 @@ static const char *discriminant_of(int pgn, const jsonl_msg_t *m)
     }
 }
 
-/* Nom logique d'une identité, ou NULL si absente de [sources]. */
-static const char *name_by_ident(const config_t *c, const char *ident)
+/* Le message porte-t-il la donnée PRINCIPALE de son PGN ? Un appareil peut
+ * continuer d'émettre sans rien mesurer (GPS sans point, girouette muette) :
+ * canboat omet alors les champs. Une telle source ne doit pas passer pour
+ * vivante, sinon elle bloque indéfiniment le secours, qui, lui, a la donnée.
+ * PGN inconnu d'ici : présumé porteur. */
+static bool carries_data(const jsonl_msg_t *m)
 {
-    for (int i = 0; i < c->n_sources; i++)
-        if (strcmp(c->sources[i].ident, ident) == 0)
-            return c->sources[i].name;
-    return NULL;
+    const char *a = NULL, *b = NULL, *s;
+    double v;
+    switch (m->pgn) {
+        case 129029:                       /* « no GNSS » : position sans valeur */
+            if (jsonl_get_str(m, "Method", &s) && strcasestr(s, "no GNSS"))
+                return false;
+            a = "Latitude";
+            break;
+        case 126992: return jsonl_get_str(m, "Time", &s);
+        case 129540: return jsonl_list_count(m) > 0;
+        case 129025: a = "Latitude";                  break;
+        case 129026: a = "COG";         b = "SOG";    break;
+        case 129539: a = "HDOP";                      break;
+        case 127250: a = "Heading";                   break;
+        case 127251: a = "Rate";                      break;
+        case 127257: a = "Pitch";       b = "Roll";   break;
+        case 130842: a = "G";           b = "E";      break;
+        case 130306: a = "Wind Angle";  b = "Wind Speed"; break;
+        case 127245: a = "Position";                  break;
+        case 129291: a = "Set";         b = "Drift";  break;
+        case 128259: a = "Speed Water Referenced";    break;
+        case 128267: a = "Depth";                     break;
+        case 128275: a = "Log";                       break;
+        case 130312: a = "Actual Temperature";        break;
+        case 130316: a = "Temperature";               break;
+        case 130314: a = "Pressure";                  break;
+        default:     return true;
+    }
+    return jsonl_get_num(m, a, &v) || (b && jsonl_get_num(m, b, &v));
 }
 
 void arbiter_init(arbiter_t *a, const config_t *cfg, const registry_t *reg)
@@ -57,23 +78,22 @@ void arbiter_init(arbiter_t *a, const config_t *cfg, const registry_t *reg)
     a->timeout_ms = ARB_DEFAULT_TIMEOUT_MS;
 }
 
-void arbiter_set_timeout(arbiter_t *a, unsigned timeout_ms)
+static bool fresh(const arbiter_t *a, const arb_live_t *l, uint64_t now)
 {
-    a->timeout_ms = timeout_ms ? timeout_ms : ARB_DEFAULT_TIMEOUT_MS;
+    return l->seen && now - l->t <= a->timeout_ms;
 }
 
-static bool slot_live(const arbiter_t *a, int ri, int slot, uint64_t now)
-{
-    if (!a->seen[ri][slot])
-        return false;
-    return (now - a->last_seen[ri][slot]) <= a->timeout_ms;
-}
-
-/* Index du 1er slot vivant de la règle (priorité décroissante), ou -1. */
+/* Index de la source retenue par une règle « priority », ou -1 : la première,
+ * par priorité décroissante, à avoir publié sa DONNÉE récemment. Si aucune n'en
+ * a, la première qui émet encore : ses phrases, vides et marquées invalides,
+ * disent au consommateur que la donnée est perdue. */
 static int live_winner(const arbiter_t *a, const cfg_rule_t *r, int ri, uint64_t now)
 {
     for (int i = 0; i < r->n_sources; i++)
-        if (slot_live(a, ri, i, now))
+        if (fresh(a, &a->data[ri][i], now))
+            return i;
+    for (int i = 0; i < r->n_sources; i++)
+        if (fresh(a, &a->any[ri][i], now))
             return i;
     return -1;
 }
@@ -101,7 +121,7 @@ arb_decision_t arbiter_decide(arbiter_t *a, const jsonl_msg_t *m, uint64_t now_m
     /* discriminant */
     const char *disc = discriminant_of(pgn, m);
     if (disc)
-        cpy(d.discriminant, sizeof d.discriminant, disc);
+        str_copy(d.discriminant, sizeof d.discriminant, disc);
 
     /* src → identité → nom logique. Résolus D'ABORD (best-effort) pour que la
      * décision porte toujours l'identité/nom si le registre les connaît, même
@@ -109,7 +129,7 @@ arb_decision_t arbiter_decide(arbiter_t *a, const jsonl_msg_t *m, uint64_t now_m
     const reg_device_t *dev = registry_by_src(a->reg, src);
     if (dev && dev->ident[0]) {
         d.identity = dev->ident;
-        const char *nm = name_by_ident(a->cfg, dev->ident);
+        const char *nm = config_source_name(a->cfg, dev->ident);
         if (nm) d.source_name = nm;
     }
 
@@ -132,8 +152,9 @@ arb_decision_t arbiter_decide(arbiter_t *a, const jsonl_msg_t *m, uint64_t now_m
 
     /* mise à jour de la vivacité */
     int ri = (int)(r - a->cfg->rules);
-    a->seen[ri][slot]      = true;
-    a->last_seen[ri][slot] = now_ms;
+    a->any[ri][slot] = (arb_live_t){ now_ms, true };
+    if (carries_data(m))
+        a->data[ri][slot] = a->any[ri][slot];
 
     if (d.mode == CFG_PICK_PRIORITY) {
         int win = live_winner(a, r, ri, now_ms);

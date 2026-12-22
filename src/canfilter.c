@@ -10,15 +10,16 @@
  * recopie la struct can_frame telle quelle (pas de décodage→ré-encodage canboat).
  *
  * La DÉCISION (qui gagne pour chaque PGN) est calculée ailleurs (n2k-mux, couche
- * canboat), qui publie la liste des PERDANTS dans un fichier — voir incrément 2.
- * Ici, incrément 1 : pur forwarder (miroir) pour valider le chemin can0→vcan0→qtVlm.
+ * canboat), qui publie la liste des PERDANTS dans un fichier (--drop), relu ici à
+ * chaud. Sans --drop : simple miroir de l'entrée vers la sortie.
  *
  * PGN et adresse source se lisent dans l'ID CAN 29 bits de CHAQUE trame (même les
  * fragments fast-packet), donc le filtrage est trame par trame, sans réassemblage :
  * tous les fragments d'un message portent le même (pgn, src) dans leur ID, qtVlm
  * réassemble en aval.
  *
- * Zéro allocation dynamique. Sockets bloquants (un thread, un flux).
+ * Zéro allocation dynamique. Un thread, un flux ; la lecture se réveille au
+ * moins une fois par seconde, bus muet compris.
  */
 
 #include <stdio.h>
@@ -29,61 +30,21 @@
 #include <signal.h>
 #include <time.h>
 #include <sys/stat.h>
-#include <net/if.h>
-#include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <linux/can.h>
 #include <linux/can/raw.h>
 
+#include "cansock.h"
 #include "ydraw.h"
 #include "netout.h"
 
 static volatile sig_atomic_t g_stop = 0;
 static void on_sig(int s) { (void)s; g_stop = 1; }
 
-/* Ouvre un socket CAN RAW lié à l'interface `ifname`. Retourne le fd ou -1. */
-static int can_open(const char *ifname)
-{
-    int fd = socket(PF_CAN, SOCK_RAW, CAN_RAW);
-    if (fd < 0) {
-        fprintf(stderr, "canfilter : socket(PF_CAN) : %s\n", strerror(errno));
-        return -1;
-    }
-    struct ifreq ifr;
-    memset(&ifr, 0, sizeof ifr);
-    snprintf(ifr.ifr_name, IFNAMSIZ, "%s", ifname);
-    if (ioctl(fd, SIOCGIFINDEX, &ifr) < 0) {
-        fprintf(stderr, "canfilter : interface '%s' introuvable : %s\n",
-                ifname, strerror(errno));
-        close(fd);
-        return -1;
-    }
-    struct sockaddr_can addr;
-    memset(&addr, 0, sizeof addr);
-    addr.can_family = AF_CAN;
-    addr.can_ifindex = ifr.ifr_ifindex;
-    if (bind(fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
-        fprintf(stderr, "canfilter : bind '%s' : %s\n", ifname, strerror(errno));
-        close(fd);
-        return -1;
-    }
-    return fd;
-}
-
-/* PGN extrait de l'ID CAN 29 bits (J1939/N2K). */
-static int pgn_of(canid_t id)
-{
-    unsigned e  = id & CAN_EFF_MASK;       /* 29 bits */
-    unsigned dp = (e >> 24) & 1;           /* Data Page */
-    unsigned pf = (e >> 16) & 0xff;        /* PDU Format */
-    unsigned ps = (e >> 8) & 0xff;         /* PDU Specific */
-    return (pf < 240) ? (int)((dp << 16) | (pf << 8))        /* PDU1 (dirigé) */
-                      : (int)((dp << 16) | (pf << 8) | ps);  /* PDU2 (diffusion) */
-}
-static int src_of(canid_t id) { return (int)(id & 0xff); }
-
 /* --- Liste des perdants à jeter (publiée par n2k-mux --losers) ------------- */
-#define FDROP_MAX 128
+#define FDROP_MAX 512           /* > DROP_MAX + CFG_MAX_IGNORE du daemon */
+#define DROP_CHECK_MS 200       /* période de surveillance du fichier */
 typedef struct { int pgn, src; } fdrop_t;
 
 /* (Re)charge le fichier « pgn src » (lignes # ignorées). Retourne le nombre lu. */
@@ -102,6 +63,29 @@ static int drop_load(const char *path, fdrop_t *set, int max)
     }
     fclose(f);
     return n;
+}
+
+/* Le fichier a-t-il changé depuis le dernier appel ? Inode et date à la
+ * nanoseconde : à la seconde près, une seconde écriture rapprochée passait
+ * inaperçue. */
+static int drop_changed(const char *path)
+{
+    static ino_t ino;
+    static struct timespec mt;
+    struct stat sb;
+    if (stat(path, &sb) != 0 ||
+        (sb.st_ino == ino && sb.st_mtim.tv_sec == mt.tv_sec && sb.st_mtim.tv_nsec == mt.tv_nsec))
+        return 0;
+    ino = sb.st_ino;
+    mt  = sb.st_mtim;
+    return 1;
+}
+
+static uint64_t now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
 }
 
 static int drop_has(const fdrop_t *set, int n, int pgn, int src)
@@ -134,23 +118,30 @@ int main(int argc, char **argv)
         }
     }
 
-    signal(SIGINT, on_sig);
-    signal(SIGTERM, on_sig);
+    /* sigaction SANS SA_RESTART, que signal() pose : la lecture reprenait après
+     * le signal, et sur un bus muet le filtre ne s'arrêtait jamais (systemd
+     * attendait 90 s avant de le tuer). */
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = on_sig;
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGTERM, &sa, NULL);
 
-    int rx = can_open(in_if);
+    int rx = cansock_open(in_if);
     if (rx < 0) return 1;
-    int tx = can_open(out_if);
+    int tx = cansock_open(out_if);
     if (tx < 0) { close(rx); return 1; }
+    /* Réveil chaque seconde sur bus muet : un signal arrivé juste AVANT la
+     * lecture ne l'interrompt pas. Le socket de sortie n'est jamais lu : aucun
+     * filtre, donc aucune trame à empiler. */
+    struct timeval tv = { .tv_sec = 1, .tv_usec = 0 };
+    setsockopt(rx, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    setsockopt(tx, SOL_CAN_RAW, CAN_RAW_FILTER, NULL, 0);
 
     /* Liste des perdants (rechargée à chaud quand le fichier change). */
     fdrop_t dset[FDROP_MAX];
     int dn = 0;
-    time_t dmtime = 0, last_check = 0;
-    if (drop_path) {
-        dn = drop_load(drop_path, dset, FDROP_MAX);
-        struct stat sb;
-        if (stat(drop_path, &sb) == 0) dmtime = sb.st_mtime;
-    }
+    uint64_t last_check = 0;
 
     /* Serveur YDRAW/TCP optionnel : diffuse le flux arbitré en réseau (qtVlm). */
     netout_t no;
@@ -181,31 +172,34 @@ int main(int argc, char **argv)
         struct can_frame f;
         ssize_t r = read(rx, &f, sizeof f);
         if (r < 0) {
-            if (errno == EINTR) continue;
+            if (errno == EINTR || errno == EAGAIN) {
+                if (have_net) netout_accept_tick(&no);
+                continue;
+            }
             fprintf(stderr, "canfilter : read %s : %s\n", in_if, strerror(errno));
             break;
         }
         if (r != (ssize_t)sizeof f) continue;   /* trame CAN FD ignorée ici */
         n_in++;
 
-        /* Recharge la liste des perdants si le fichier a changé — vérifié au plus
-         * une fois par seconde (indépendant du débit du bus). */
+        /* Recharge la liste des perdants si le fichier a changé. */
         if (drop_path) {
-            time_t now_s = time(NULL);
-            if (now_s != last_check) {
-                last_check = now_s;
-                struct stat sb;
-                if (stat(drop_path, &sb) == 0 && sb.st_mtime != dmtime) {
-                    dmtime = sb.st_mtime;
+            uint64_t now = now_ms();
+            if (now - last_check >= DROP_CHECK_MS) {
+                last_check = now;
+                if (drop_changed(drop_path))
                     dn = drop_load(drop_path, dset, FDROP_MAX);
-                }
             }
         }
 
         /* Arbitrage : on jette les (pgn, src) perdants ; tout le reste passe. */
-        if (drop_path && drop_has(dset, dn, pgn_of(f.can_id), src_of(f.can_id))) {
-            n_drop++;
-            continue;
+        if (dn > 0) {
+            int prio, pgn, src, dst;
+            ydraw_decode_id(f.can_id & CAN_EFF_MASK, &prio, &pgn, &src, &dst);
+            if (drop_has(dset, dn, pgn, src)) {
+                n_drop++;
+                continue;
+            }
         }
 
         ssize_t w = write(tx, &f, sizeof f);

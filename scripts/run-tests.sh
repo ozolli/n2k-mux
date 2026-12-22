@@ -167,6 +167,36 @@ else
   got=$(grep -v '^#' "$LD/losers.txt" 2>/dev/null | sort | tr '\n' ' ')
   if [ "$got" = "129025 11 " ]; then ok "perdants : discriminants gagnants non jetés"
   else ko "perdants attendus « 129025 11 », obtenu « $got »"; fi
+  # Bascule vers le secours : A se tait, B devient gagnante. La liste doit
+  # changer AUSSITÔT, sans attendre la période de publication (5 s), sinon
+  # n2k-filter jette les trames de la seule source restante.
+  printf '[sources]\nA = SER_A\nB = SER_B\n\n[priority]\n129025 = A, B\n' > "$LD/l.ini"
+  if python3 - "$LD" <<'PYDROP'
+import subprocess, sys, time, os
+d = sys.argv[1]
+p = subprocess.Popen(["./n2k-mux", d + "/l.ini", "--losers", d + "/vif.txt"],
+                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def tx(src, pgn, f):
+    p.stdin.write(('{"src":%d,"pgn":%d,"fields":{%s}}\n' % (src, pgn, f)).encode()); p.stdin.flush()
+def lost():
+    try: return "129025 11" in open(d + "/vif.txt").read()
+    except OSError: return False
+POS = '"Latitude":47.5,"Longitude":-3.0'
+for s, n in ((10, "A"), (11, "B")): tx(s, 126996, '"Model Serial Code":"SER_%s"' % n)
+t0 = time.time(); seen = None; back = None
+while time.time() - t0 < 7:
+    if time.time() - t0 < 0.5: tx(10, 129025, POS)      # A émet 0,5 s puis se tait
+    tx(11, 129025, POS)
+    l = lost()
+    if l and seen is None: seen = time.time() - t0
+    if seen is not None and not l: back = time.time() - t0; break
+    time.sleep(0.05)
+p.stdin.close(); p.wait()
+print("B perdante à", seen, "s, rétablie à", back, "s")
+sys.exit(0 if seen is not None and seen < 1 and back is not None and back < 6 else 1)
+PYDROP
+  then ok "perdants : liste réécrite dès la bascule"
+  else ko "perdants : liste en retard sur la bascule"; fi
   rm -rf "$LD"
 fi
 
@@ -406,6 +436,17 @@ else
   rm -f "$CTL"
 fi
 
+if [ -x ./n2k-sim ]; then
+  CT=$(mktemp)
+  for v in 1e300 inf nan 'auto inf' -1e300; do
+    printf 'enabled = 1\nhdg = %s\nset = %s\n' "$v" "$v" > "$CT"
+    if timeout -k 1 3 ./n2k-sim --once --control "$CT" 2>/dev/null | grep -q '"pgn":127250.*"Heading":[0-9]'; then
+      ok "pilotage : « $v » n'emballe pas le simulateur"
+    else ko "pilotage : « $v » bloque ou fausse le simulateur"; fi
+  done
+  rm -f "$CT"
+fi
+
 # ---- 4 bis. vent aléatoire et polaire ---------------------------------------
 say "== vent aléatoire et polaire =="
 if [ ! -x ./n2k-sim ]; then
@@ -606,6 +647,54 @@ hdg = 10
   esac
   kill "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null
   rm -rf "$WD"
+  # Client lent, réglage aberrant, graine conservée, config illisible.
+  WD=$(mktemp -d); mkdir "$WD/st"
+  printf '[output]\ntalker = II\n' > "$WD/c.ini"
+  printf 'enabled = 1\nseed = 7\n' > "$WD/sim.ctl"
+  ./n2k-mux-web "$WD/c.ini" --port "$PORT" --sim-control "$WD/sim.ctl" --sim-state "$WD/s" >/dev/null 2>&1 &
+  WPID=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break
+  done
+  if python3 - "$PORT" <<'PYSLOW'
+import socket, sys, threading, time
+a = ("127.0.0.1", int(sys.argv[1])); stop = False
+def drip(head):                         # un octet toutes les 0,3 s, sans fin
+    s = socket.create_connection(a); s.sendall(head)
+    while not stop:
+        try: s.send(b"x")
+        except OSError: return
+        time.sleep(0.3)
+for h in (b"GET / HTTP/1.1\r\nX: ", b"POST /api/sim HTTP/1.1\r\nX-N2K-Mux: 1\r\nContent-Length: 900\r\n\r\n"):
+    threading.Thread(target=drip, args=(h,), daemon=True).start()
+time.sleep(0.5); worst = 0
+for _ in range(25):
+    t = time.time(); s = socket.create_connection(a, 5); s.sendall(b"GET /api/sim HTTP/1.1\r\n\r\n")
+    assert s.recv(100).startswith(b"HTTP/1.1 200"); worst = max(worst, time.time() - t); time.sleep(0.1)
+print("pire attente : %.3f s" % worst); sys.exit(worst > 0.5)
+PYSLOW
+  then ok "web : un client lent ne retarde pas les autres"
+  else ko "web : un client lent bloque les autres"; fi
+  for v in 1e300 inf nan; do
+    curl -s -m 3 -o /dev/null -X POST -H 'X-N2K-Mux: 1' --data-binary "enabled = 1
+hdg = $v
+stw = $v
+" "http://127.0.0.1:$PORT/api/sim"
+    if curl -s -m 3 "http://127.0.0.1:$PORT/api/sim" | python3 -c 'import json,sys; json.load(sys.stdin)' 2>/dev/null; then
+      ok "web : réglage « $v » sans blocage, JSON valide"
+    else ko "web : réglage « $v » bloque l'interface"; fi
+  done
+  run_case "web : graine de l'aléa conservée" grep -q '^seed = 7$' "$WD/sim.ctl"
+  printf '[output]\ntalker = II\nceci est faux\n' > "$WD/c.ini"
+  got=$(curl -s -m 3 -w ' %{http_code}' "http://127.0.0.1:$PORT/api/rules")
+  case "$got" in *'"line":3,'*' 500') ok "web : config refusée signalée (500, ligne)" ;;
+    *) ko "web : config refusée → « $got »" ;; esac
+  rm "$WD/c.ini"
+  if curl -s -m 3 "http://127.0.0.1:$PORT/api/rules" | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin)["rules"]!=[])'; then
+    ok "web : config absente = règles vides"
+  else ko "web : config absente mal servie"; fi
+  kill -9 "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null
+  rm -rf "$WD"
   # POST : en-tête anti-CSRF obligatoire, et un corps incomplet n'écrit RIEN.
   WD=$(mktemp -d)
   printf '[output]\ntalker = II\n\n[sources]\nSCX = 123\nVER = 456\n\n[priority]\n129026 = SCX, VER\n' > "$WD/c.ini"
@@ -714,12 +803,21 @@ mob = 1
   for _ in 1 2 3 4 5; do curl -s -o /dev/null -d 'user=admin&pass=x' "$U/login"; done
   loc=$(curl -s -D - -o /dev/null -d 'user=admin&pass=pw1' "$U/login" | tr -d '\r' | sed -n 's/^Location: //p')
   [ "$loc" = "/?e=2" ] && ok "connexion : verrou après 5 échecs" || ko "connexion : pas de verrou (« $loc »)"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -u admin:pw1 "$U/api/sim")
+  [ "$code" = 401 ] && ok "connexion : verrou commun à HTTP Basic" || ko "connexion : verrou contourné par HTTP Basic ($code)"
+  code=$(curl -s -o /dev/null -w '%{http_code}' -b "$C" "$U/api/sim")
+  [ "$code" = 200 ] && ok "connexion : session ouverte épargnée par le verrou" || ko "connexion : session coupée par le verrou ($code)"
+  code=$(curl -s -o /dev/null -w '%{http_code}' --interface 127.0.0.2 -u admin:pw1 "$U/api/sim")
+  [ "$code" = 200 ] && ok "connexion : verrou limité à l'adresse fautive" || ko "connexion : verrou étendu à une autre adresse ($code)"
   if command -v node >/dev/null 2>&1; then
     curl -s "$U/" | sed -n '/<script>/,/<\/script>/p' | sed '1d;$d' > "$WD/login.js"
     run_case "syntaxe du JS de la page de connexion" node --check "$WD/login.js"
   fi
   webdown
   webup admin:pw1
+  for _ in 1 2 3 4 5; do curl -s -o /dev/null -u admin:faux "$U/api/sim"; done
+  code=$(curl -s -o /dev/null -w '%{http_code}' -u admin:pw1 "$U/api/sim")
+  [ "$code" = 401 ] && ok "connexion : essais HTTP Basic limités" || ko "connexion : essais HTTP Basic illimités ($code)"
   code=$(curl -s -o /dev/null -w '%{http_code}' -b "$C" "$U/api/sim")
   [ "$code" = 200 ] && ok "connexion : cookie valide après redémarrage" || ko "connexion : cookie perdu au redémarrage ($code)"
   webdown
@@ -807,7 +905,72 @@ NODECHK
       echo "if(modesOf(129025).join()!=='priority'||modesOf(128267).join()!=='priority,min'||modesOf(129039).join()!=='priority,fusion')process.exit(1);"
     } > "$MJS"
     run_case "échappement HTML et modes proposés" node "$MJS"
-    rm -f "$JS" "$MJS"
+    # Enregistrer l'arbitrage ne doit RIEN perdre de ce que le tableau ne montre
+    # pas : réglages de PGN jamais vus et sans règle, PGN à plusieurs lignes.
+    cat > "$WINI" <<'INI'
+[output]
+talker = II
+no_n2k = 127233, 130306
+no_0183 = 130842, 129291, 129999
+
+[sources]
+SCX = S1
+MAD = M1
+
+[priority]
+129025 = SCX, MAD
+130306/Apparent = MAD
+130306/True = MAD
+
+[talker]
+130306 = WI
+129026 = GP
+
+[sentence]
+130306 = MWV
+129029 = GGA
+
+[ignore]
+src = 9
+pgn = 262161
+INI
+    ./n2k-mux-web "$WINI" --port "$PORT" --sim-control "$WCTL" --sim-state "$WCTL.state" >/dev/null 2>&1 &
+    WPID=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break
+    done
+    curl -s "http://127.0.0.1:$PORT/api/rules" > "$MJS.rules"
+    { cat <<'NODEDOM'
+const fs=require('fs'),el=new Proxy(function(){},{get:(t,k)=>k===Symbol.toPrimitive?()=>'':el,set:()=>true,apply:()=>el});
+globalThis.document=el;globalThis.window=el;globalThis.location={hash:''};globalThis.localStorage={getItem:()=>null,setItem(){}};
+globalThis.matchMedia=()=>({matches:false,addEventListener(){}});globalThis.setInterval=()=>0;globalThis.setTimeout=()=>0;
+Object.defineProperty(globalThis,'navigator',{value:{language:'fr'},configurable:true});
+globalThis.addEventListener=()=>{};const RU=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+globalThis.fetch=async u=>({ok:true,json:async()=>String(u).includes('rules')?JSON.parse(JSON.stringify(RU)):[]});
+NODEDOM
+      cat "$JS"
+      echo ";(async()=>{await loadArb();process.stdout.write(arbIni());})().catch(e=>{console.error(e);process.exit(1);});"
+    } > "$MJS"
+    if node "$MJS" "$MJS.rules" > "$MJS.ini" 2> "$MJS.err"; then
+      cp "$MJS.ini" "$WINI"
+      curl -s "http://127.0.0.1:$PORT/api/rules" > "$MJS.rules2"
+      if python3 - "$MJS.rules" "$MJS.rules2" <<'PYCMP'
+import json, sys
+def norm(x):
+    if isinstance(x, list): return sorted((norm(i) for i in x), key=lambda i: json.dumps(i, sort_keys=True))
+    if isinstance(x, dict): return {k: (v if k == "rules" else norm(v)) for k, v in x.items()}
+    return x
+a, b = (norm(json.load(open(p))) for p in sys.argv[1:3])
+for d in (a, b): d["rules"].sort(key=lambda r: (r["pgn"], r["disc"]))
+for k in a:
+    if a[k] != b.get(k): print(k, ":", a[k], "→", b.get(k))
+sys.exit(a != b)
+PYCMP
+      then ok "arbitrage : enregistrer sans rien toucher ne change rien"
+      else ko "arbitrage : l'enregistrement perd des réglages"; fi
+    else ko "arbitrage : INI non généré : $(tail -3 "$MJS.err")"; fi
+    kill "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null
+    rm -f "$JS" "$MJS" "$MJS".rules "$MJS".rules2 "$MJS".ini "$MJS".err
   else
     say "  (node absent : syntaxe JS non vérifiée)"
   fi

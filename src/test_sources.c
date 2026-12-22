@@ -42,29 +42,27 @@ int main(void)
     const char *path = "/tmp/n2kmux_sources_test.json";
     ok("write", sources_write(&reg, path) == 0);
 
-    sources_view_t v;
-    int n = sources_load(path, &v);
-    ok("load 2 sources", n == 2);
+    char buf[4096];
+    FILE *f = fopen(path, "r");
+    size_t n = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
+    if (f) fclose(f);
+    buf[n] = '\0';
+    ok("src 2 : identité, modèle, 2 messages",
+       strstr(buf, "{\"src\":2,\"ident\":\"917661\",\"mfg\":\"\",\"model\":\"veratron GO GPS Module\","
+                   "\"serial\":\"917661\",\"seen\":2,") != NULL);
+    ok("src 2 : PGN comptés",
+       strstr(buf, "\"pgns\":[{\"pgn\":126996,\"count\":1},{\"pgn\":129025,\"count\":1}]") != NULL);
+    ok("src 178 : identité", strstr(buf, "{\"src\":178,\"ident\":\"000A520AF6A0\"") != NULL);
 
-    /* retrouve src 2 */
-    const src_entry_t *e2 = NULL, *e178 = NULL;
-    for (int i = 0; i < v.n; i++) {
-        if (v.e[i].src == 2)   e2 = &v.e[i];
-        if (v.e[i].src == 178) e178 = &v.e[i];
-    }
-    ok("src 2 présent", e2 != NULL);
-    ok("src 178 présent", e178 != NULL);
-    if (e2) {
-        ok("ident 917661", strcmp(e2->ident, "917661") == 0);
-        ok("serial 917661", strcmp(e2->serial, "917661") == 0);
-        ok("model veratron", strcmp(e2->model, "veratron GO GPS Module") == 0);
-        ok("seen >= 2", e2->seen >= 2);   /* 126996 + 129025 */
-    }
-    if (e178)
-        ok("ident DataHub", strcmp(e178->ident, "000A520AF6A0") == 0);
+    /* Texte d'un appareil tiers : guillemet, tabulation et saut de ligne ne
+     * doivent pas casser le JSON (un seul rendait tout le fichier illisible). */
+    registry_t rx;
+    registry_init(&rx);
+    reg_add(&rx, 9, "S\\\"1", "a\\nb\\tc");
+    ok("échappement JSON", sources_to_json(&rx, buf, sizeof buf) > 0 &&
+       strstr(buf, "\"ident\":\"S\\\"1\"") && strstr(buf, "\"model\":\"a\\nbc\""));
 
     /* affiche le JSON produit pour contrôle visuel */
-    char buf[4096];
     if (sources_to_json(&reg, buf, sizeof buf) > 0)
         fputs(buf, stdout);
 

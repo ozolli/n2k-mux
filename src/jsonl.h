@@ -100,6 +100,5 @@ bool jsonl_get_str(const jsonl_msg_t *m, const char *key, const char **out);
 int  jsonl_list_count(const jsonl_msg_t *m);
 const jsonl_field_t *jsonl_list_get(const jsonl_msg_t *m, int idx, const char *key);
 bool jsonl_list_get_num(const jsonl_msg_t *m, int idx, const char *key, double *out);
-bool jsonl_list_get_str(const jsonl_msg_t *m, int idx, const char *key, const char **out);
 
 #endif /* N2KMUX_JSONL_H */

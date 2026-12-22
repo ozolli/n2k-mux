@@ -51,6 +51,17 @@ static void check_frame(const char *what, const char *s)
     }
 }
 
+/* Compare la phrase SANS son checksum (vérifié par ailleurs). */
+static void body(const char *what, const char *got, const char *want)
+{
+    check_frame(what, got);
+    size_t n = strlen(want);
+    if (!got || strncmp(got, want, n) != 0 || got[n] != '*') {
+        fprintf(stderr, "FAIL %s\n  attendu : %s\n  obtenu  : %s\n", what, want, got ? got : "(NULL)");
+        failures++;
+    }
+}
+
 static void sample(const char *s)
 {
     if (s) fputs(s, stdout);   /* contient déjà CRLF */
@@ -121,6 +132,23 @@ int main(void)
     /* cas "valeur absente" : COG vrai manquant dans VTG */
     check_frame("VTG (COG vrai absent)", nmea_vtg(&s, "II", NMEA_NA, 285.8, 6.4));
     sample(s.buf);
+
+    /* « valide » seulement si la donnée est là */
+    const double NA = NMEA_NA;
+    body("GLL sans position", nmea_gll(&s, "II", NA, NA, 14, 30, 12.5), "$IIGLL,,,,,143012.50,V,N");
+    body("VTG vide",          nmea_vtg(&s, "II", NA, NA, NA), "$IIVTG,,T,,M,,N,,K,N");
+    body("MWV sans vitesse",  nmea_mwv(&s, "II", 42.0, 'R', NA, 'N'), "$IIMWV,42.0,R,,N,V");
+    body("RMC sans position", nmea_rmc(&s, "II", 14, 30, 12.5, true, NA, NA, 6.4, 287.3, 15, 6, 2026, NA),
+         "$IIRMC,143012.50,V,,,,,6.4,287.3,150626,,,N");
+    body("GGA sans position", nmea_gga(&s, "II", 14, 30, 12.5, NA, NA, 1, 9, NA, NA, NA),
+         "$IIGGA,143012.50,,,,,0,09,,,M,,M,,");
+    /* arrondis : ni 360.0 ni -0.0 */
+    body("HDT 359.97",  nmea_hdt(&s, "II", 359.97), "$IIHDT,0.0,T");
+    body("HDT 359.94",  nmea_hdt(&s, "II", 359.94), "$IIHDT,359.9,T");
+    body("HDT 36.0",    nmea_hdt(&s, "II", 36.0),   "$IIHDT,36.0,T");
+    body("MTW -0.04",   nmea_mtw(&s, "II", -0.04),  "$IIMTW,0.0,C");
+    body("MTW -0.06",   nmea_mtw(&s, "II", -0.06),  "$IIMTW,-0.1,C");
+    body("MTW -10.0",   nmea_mtw(&s, "II", -10.0),  "$IIMTW,-10.0,C");
 
     fprintf(stderr, "\n--- Récapitulatif ---\néchecs : %d\n", failures);
     return failures ? 1 : 0;

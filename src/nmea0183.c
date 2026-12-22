@@ -87,6 +87,28 @@ const char *nmea_end(nmea_t *s)
     return s->ok ? s->buf : NULL;
 }
 
+/* Réel à n décimales. Deux textes que l'arrondi fabrique sont corrigés : « -0.0 »
+ * (perd son signe) et, pour un cap ou un angle, « 360.0 » (359,97° → 0.0). */
+static void field_real(nmea_t *s, double v, int n, bool angle)
+{
+    size_t at = s->len;
+    if (isnan(v)) {
+        raw_c(s, 0);
+        return;
+    }
+    put(s, ",%.*f", n, v);
+    char *t = s->buf + at + 1;
+    if (!s->ok)
+        return;
+    if (signbit(v) && v > -1.0 && !t[strspn(t, "-0.")]) {
+        memmove(t, t + 1, strlen(t));
+        s->len--;
+    } else if (angle && v >= 359.0 && strncmp(t, "360", 3) == 0) {
+        s->len = at;
+        put(s, ",%.*f", n, 0.0);
+    }
+}
+
 /* Angle → "d…dmm.mmmm,H" : `dw` chiffres de degrés, hémisphère `pos`/`neg`.
  * L'arrondi se fait sur l'angle ENTIER, en dix-millièmes de minute, AVANT de
  * séparer degrés et minutes. Arrondir les minutes seules sortait « 60.0000 »
@@ -125,9 +147,11 @@ static void vadd(nmea_t *s, const char *spec, va_list *va)
         int n;
         switch (*p) {
         case 'f':                           /* réel, N décimales */
+        case 'g':                           /* idem, angle : jamais 360 */
             v = va_arg(*va, double);
-            n = *++p - '0';
-            if (isnan(v)) raw_c(s, 0); else put(s, ",%.*f", n, v);
+            n = p[1] - '0';
+            field_real(s, v, n, *p == 'g');
+            p++;
             break;
         case 'r':                           /* réel arrondi, entier sur N chiffres */
             v = va_arg(*va, double);
@@ -201,37 +225,42 @@ const char *nmea_fmt(nmea_t *s, const char *talker, const char *type, const char
     return nmea_end(s);
 }
 
-/* ---- constructeurs de phrases ---- */
+/* ---- constructeurs de phrases ----
+ * Statut 'A' et mode 'A' seulement si la donnée existe : annoncer « valide » sur
+ * un champ vide invite le consommateur à garder une valeur qu'on n'a pas. */
 
 const char *nmea_hdg(nmea_t *s, const char *talker,
                      double heading_mag, double deviation, double variation)
 {
-    return nmea_fmt(s, talker, "HDG", "f1EE", heading_mag, deviation, variation);
+    return nmea_fmt(s, talker, "HDG", "g1EE", heading_mag, deviation, variation);
 }
 
 const char *nmea_hdt(nmea_t *s, const char *talker, double heading_true)
 {
-    return nmea_fmt(s, talker, "HDT", "f1=T", heading_true);
+    return nmea_fmt(s, talker, "HDT", "g1=T", heading_true);
 }
 
 const char *nmea_hdm(nmea_t *s, const char *talker, double heading_mag)
 {
-    return nmea_fmt(s, talker, "HDM", "f1=M", heading_mag);
+    return nmea_fmt(s, talker, "HDM", "g1=M", heading_mag);
 }
 
 const char *nmea_vtg(nmea_t *s, const char *talker,
                      double cog_true, double cog_mag, double sog_knots)
 {
-    /* mode final : autonome */
-    return nmea_fmt(s, talker, "VTG", "f1=Tf1=Mf1=Nf1=K=A", cog_true, cog_mag, sog_knots,
-                    isnan(sog_knots) ? NMEA_NA : sog_knots * 1.852);
+    /* mode final : autonome, ou « non valide » si rien n'est connu */
+    bool any = !isnan(cog_true) || !isnan(cog_mag) || !isnan(sog_knots);
+    return nmea_fmt(s, talker, "VTG", "g1=Tg1=Mf1=Nf1=Kc", cog_true, cog_mag, sog_knots,
+                    sog_knots * 1.852, any ? 'A' : 'N');
 }
 
 const char *nmea_gll(nmea_t *s, const char *talker,
                      double lat, double lon, int hh, int mm, double ss)
 {
-    /* statut : valide ; mode : autonome */
-    return nmea_fmt(s, talker, "GLL", "aot=A=A", lat, lon, hh, mm, ss);
+    /* statut, puis mode : autonome ou non valide */
+    bool valid = !isnan(lat) && !isnan(lon);
+    return nmea_fmt(s, talker, "GLL", "aotcc", lat, lon, hh, mm, ss,
+                    valid ? 'A' : 'V', valid ? 'A' : 'N');
 }
 
 const char *nmea_gga(nmea_t *s, const char *talker, int hh, int mm, double ss,
@@ -240,7 +269,7 @@ const char *nmea_gga(nmea_t *s, const char *talker, int hh, int mm, double ss,
 {
     /* les deux derniers champs (âge et station DGPS) restent vides */
     return nmea_fmt(s, talker, "GGA", "taoiw2f1f1=Mf1=Mee", hh, mm, ss, lat, lon,
-                    quality, num_sats, hdop, altitude, geoidal_sep);
+                    isnan(lat) || isnan(lon) ? 0 : quality, num_sats, hdop, altitude, geoidal_sep);
 }
 
 const char *nmea_gsa(nmea_t *s, const char *talker,
@@ -265,20 +294,21 @@ const char *nmea_gsv(nmea_t *s, const char *talker,
 const char *nmea_mwv(nmea_t *s, const char *talker,
                      double angle, char reference, double speed, char unit)
 {
-    return nmea_fmt(s, talker, "MWV", "f1cf1c=A", angle, reference, speed, unit);
+    return nmea_fmt(s, talker, "MWV", "g1cf1cc", angle, reference, speed, unit,
+                    isnan(angle) || isnan(speed) ? 'V' : 'A');
 }
 
 const char *nmea_mwd(nmea_t *s, const char *talker,
                      double dir_true, double dir_mag, double speed_knots)
 {
-    return nmea_fmt(s, talker, "MWD", "f1=Tf1=Mf1=Nf1=M", dir_true, dir_mag, speed_knots,
-                    isnan(speed_knots) ? NMEA_NA : speed_knots / 1.943844);
+    return nmea_fmt(s, talker, "MWD", "g1=Tg1=Mf1=Nf1=M", dir_true, dir_mag, speed_knots,
+                    speed_knots / 1.943844);
 }
 
 const char *nmea_vdr(nmea_t *s, const char *talker,
                      double dir_true, double dir_mag, double drift_knots)
 {
-    return nmea_fmt(s, talker, "VDR", "f1=Tf1=Mf1=N", dir_true, dir_mag, drift_knots);
+    return nmea_fmt(s, talker, "VDR", "g1=Tg1=Mf1=N", dir_true, dir_mag, drift_knots);
 }
 
 const char *nmea_dpt(nmea_t *s, const char *talker, double depth, double offset)
@@ -291,8 +321,6 @@ const char *nmea_mtw(nmea_t *s, const char *talker, double temp_c)
     return nmea_fmt(s, talker, "MTW", "f1=C", temp_c);
 }
 
-/* Statut 'A' seulement si la valeur existe : annoncer « valide » sur un champ
- * vide invite le consommateur à retenir une donnée qu'on n'a pas. */
 const char *nmea_rot(nmea_t *s, const char *talker, double rate)
 {
     return nmea_fmt(s, talker, "ROT", "f1c", rate, isnan(rate) ? 'V' : 'A');
@@ -308,7 +336,7 @@ const char *nmea_vhw(nmea_t *s, const char *talker,
                      double heading_true, double heading_mag, double speed_knots)
 {
     return nmea_fmt(s, talker, "VHW", "f1=Tf1=Mf1=Nf1=K", heading_true, heading_mag,
-                    speed_knots, isnan(speed_knots) ? NMEA_NA : speed_knots * 1.852);
+                    speed_knots, speed_knots * 1.852);
 }
 
 const char *nmea_vlw(nmea_t *s, const char *talker,
@@ -352,7 +380,7 @@ const char *nmea_mda(nmea_t *s, const char *talker,
                      double pressure_bar, double air_temp_c)
 {
     return nmea_fmt(s, talker, "MDA", "f4=If4=Bf1=Ce=Ceee=Ce=Te=Me=Ne=M",
-                    isnan(pressure_bar) ? NMEA_NA : pressure_bar * 29.529983,
+                    pressure_bar * 29.529983,
                     pressure_bar, air_temp_c);
 }
 
@@ -362,7 +390,8 @@ const char *nmea_rmc(nmea_t *s, const char *talker, int hh, int mm, double ss,
                      double sog_knots, double cog_true,
                      int day, int month, int year, double variation)
 {
-    return nmea_fmt(s, talker, "RMC", "tcaof1f1dEc", hh, mm, ss, valid ? 'A' : 'V',
+    valid = valid && !isnan(lat) && !isnan(lon);
+    return nmea_fmt(s, talker, "RMC", "tcaof1g1dEc", hh, mm, ss, valid ? 'A' : 'V',
                     lat, lon, sog_knots, cog_true, day, month, year, variation,
                     valid ? 'A' : 'N');
 }

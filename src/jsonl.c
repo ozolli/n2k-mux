@@ -371,8 +371,3 @@ bool jsonl_list_get_num(const jsonl_msg_t *m, int idx, const char *key, double *
 {
     return as_num(jsonl_list_get(m, idx, key), out);
 }
-
-bool jsonl_list_get_str(const jsonl_msg_t *m, int idx, const char *key, const char **out)
-{
-    return as_str(jsonl_list_get(m, idx, key), out);
-}

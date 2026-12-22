@@ -19,10 +19,10 @@ Conflicts=kplex.service
 # Chaîne de navigation : on veut qu'elle REVIENNE, pas qu'elle abandonne.
 # 5 échecs en 60 s laissaient l'unité morte jusqu'à une intervention
 # manuelle, alors qu'une cause transitoire (périphérique pas encore là,
-# port occupé) se résout d'elle-même. Avec 20 tentatives sur 600 s et
-# RestartSec=3, on insiste une dizaine de minutes avant de renoncer.
-StartLimitIntervalSec=600
-StartLimitBurst=20
+# port occupé) se résout d'elle-même. 20 échecs en 600 s, avec RestartSec=3,
+# étaient encore atteints en une minute : un adaptateur débranché puis rebranché
+# ne relançait plus rien. 0 = aucune limite, une tentative toutes les 3 s.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

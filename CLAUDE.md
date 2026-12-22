@@ -15,7 +15,8 @@ temporaire + rename, partagée par le daemon, l'UI web et le simulateur ; le
 répertoire parent n'est créé que s'il manque), `linereader` (lecture de lignes
 sans stdio : sait qu'aucune ligne n'attend, utilisé par n2k-mux et
 ydraw-bridge), `polar` (polaires qtVlm + interpolation,
-utilisé par le simulateur et l'UI web) et `netout`/`ydraw` (flux N2K réseau). The final binary `n2k-mux` runs the full
+utilisé par le simulateur et l'UI web) `netout`/`ydraw` (flux N2K réseau) et `strutil` (copie bornée et
+échappement JSON, communs à tous). The final binary `n2k-mux` runs the full
 pipeline and is validated live on the bench. Each module ships its own test
 harness (`test_*`). The Makefile and source comments are written incrementally
 ("livrés au fur et à mesure").
@@ -454,8 +455,9 @@ Modules prévus (ordre d'implémentation) :
                 identité = Model Serial Code, cascade vers Unique Number
                 [FAIT, validé sur banc réel : Veratron GO + DataHub PredictWind
                  résolus (serial), corrélation 60928+126996 par src OK]
-                suit les devices par Unique Number à travers les changements
-                d'adresse ; testeur : ./test_registry
+                suit les devices par Unique Number + fabricant (le numéro n'est
+                unique que chez UN fabricant) à travers les changements d'adresse ;
+                les enregistrements orphelins sont recyclés (64 cases) ; testeur : ./test_registry
                 IMPORTANT : les identités ne circulent PAS en passif. Il faut
                 émettre une ISO Request (PGN 59904) demandant 60928 puis 126996
                 pour que les devices répondent. Le daemon (f) devra donc émettre
@@ -477,6 +479,8 @@ Modules prévus (ordre d'implémentation) :
                 HDG HDT HDM VTG GLL MWV DPT MTW ROT RSA VHW VLW XDR(+attitude) MDA ZDA
                 zéro alloc (nmea_t fourni) ; champ absent = NMEA_NA (NaN) → vide ;
                 variation/déviation signées (Est +) ; talker par défaut "II".
+                Statut A seulement si la donnée est là (GLL, VTG, MWV, RMC, GGA) ;
+                jamais « 360.0 » (code gN) ni « -0.0 ».
                 Reste à câbler par l'arbitre (e) selon le champ Reference, etc.
 (d) config    — parser INI (sources nommées, priorités, cas spéciaux)
                 [FAIT, testeur ./test_config : 0 échec]
@@ -491,12 +495,22 @@ Modules prévus (ordre d'implémentation) :
                 entremêlées, aucun filtrage vcan0/2700). L'UI ne propose que les
                 modes utiles (modesOf) et marque un mode existant « (= priority) ».
                 config_rule(pgn,disc) préfère la règle au discriminant le plus
-                spécifique (préfixe) puis la générique. config_rate_ms(type) → ms.
+                spécifique (préfixe) puis la générique. Une ligne de plus de 510
+                caractères est coupée dans un commentaire, refusée ailleurs, de la
+                même façon depuis un fichier ou une chaîne (le daemon refusait un
+                long commentaire que l'UI venait de valider). config_rate_ms(type) → ms.
                 zéro alloc, tolérant.
 (e) arbiter   — cœur : clé (pgn, src, discriminant) → source retenue
                 [SÉLECTION FAITE, testeur ./test_arbiter : 0 échec]
                 arbiter_decide(msg, now_ms) → ARB_ACCEPT / REJECT_* / IGNORED.
                 priority = 1re source vivante (failover par timeout, déf. 5 s) ;
+                VIVANTE = a publié sa DONNÉE principale (`carries_data` : position,
+                cap, vent, profondeur… ; « no GNSS » du 129029 = sans donnée), et
+                non plus seulement émis. Avant (2026-12-22), un GPS prioritaire
+                sans point, mais bavard, bloquait le secours : GLL vides sans fin.
+                Elle reprend la main dès que sa donnée revient. Personne n'a de
+                donnée : la 1re qui émet (phrases vides, statut V). min/max/fusion
+                inchangés. PGN absent de la table = présumé porteur ;
                 min/max/fusion = toutes les sources listées vivantes participent.
                 table pgn→champ discriminant codée en dur (130306/127250 →
                 "Reference", 130316/130312 → "Temperature Source"/"Source").
@@ -645,7 +659,13 @@ Modules prévus (ordre d'implémentation) :
                 masqué. Un PGN déjà vu n'est jamais retiré tout seul ; retrait
                 explicite = case Ignorer ou décocher toutes ses sources.
                 Charge totale (bus N2K + 0183) en tête du tableau. Le JS régénère
-                tout l'INI (genIni) et le POST le valide avant écriture. L'ancien
+                tout l'INI (arbIni → genIni) et le POST le valide avant écriture.
+                arbIni REPREND de la config lue ce que le tableau ne montre pas
+                (no_n2k, no_0183, talkers, sentences d'un PGN sans ligne) : avant
+                le 2026-12-22, enregistrer l'effaçait. N2K, phrases, talker et
+                Ignorer valent pour le PGN entier : ses lignes changent ensemble.
+                Config refusée : GET /api/rules rend 500 + cause et ligne, jamais
+                des règles vides (que la page aurait enregistrées). L'ancien
                 onglet Configuration (éditeur INI brut) et l'onglet Charge ont été
                 SUPPRIMÉS (GET /api/config + POST /api/validate restent dispo).
                 Sauvegarde SANS root : « Enregistrer » écrit le fichier (user) et
@@ -675,7 +695,8 @@ Modules prévus (ordre d'implémentation) :
                 pose StateDirectory=n2k-mux) : cookies valides après redémarrage,
                 invalidés par un changement de mot de passe. /logout efface le
                 cookie (bouton ⏻, affiché si GET /api/auth dit auth). 5 échecs →
-                refus 30 s, SANS sleep (la boucle poll servirait plus personne).
+                refus 30 s, PAR ADRESSE, communs au formulaire et à HTTP Basic,
+                SANS sleep (la boucle poll ne servirait plus personne).
                 401 désormais SANS WWW-Authenticate (c'est lui qui ouvre le popup) ;
                 la page renvoie vers la connexion sur tout 401. HTTP Basic reste
                 accepté (curl -u), comparé à temps constant. Nom de cookie
@@ -738,6 +759,8 @@ Modules prévus (ordre d'implémentation) :
                 l'ordre d'arrivée, et une connexion ouverte à vide — ce que font
                 les navigateurs par anticipation — gelait toutes les requêtes
                 suivantes près de 2 s (mesuré). Connexion muette fermée à 10 s.
+                Une requête PARTIELLE attend dans la table (`req_ready`, MSG_PEEK,
+                2 s au plus) sans occuper le serveur.
                 esc() échappe aussi " et ' (utilisé dans des attributs HTML : un guillemet
                 dans un nom de polaire ou d'appareil injectait du HTML).
                 Bascules en-tête : langue FR/EN (dictionnaire L{fr,en} + T(clé),
@@ -788,6 +811,10 @@ via tee→n2k-mux principal. VALIDÉ live (o3pi, bus réel) : `pkill kplex` ET `
 du n2k-mux principal → relance complète sous quelques secondes (NRestarts
 incrémenté à chaque fois). [2026-06-19, NGX-1 : `pkill kplex` → relance ~3 s OK.]
 
+Relances SANS LIMITE (`StartLimitIntervalSec=0`, 2026-12-22, les trois unités) :
+20 échecs en 600 s étaient atteints en une minute avec RestartSec=3, et l'unité
+restait morte après un adaptateur débranché puis rebranché.
+
 Log kplex : kplex.conf.example NE journalise PLUS sur disque par défaut (le bloc
 `[file] .../o3.log`, besoin local polar_doctor/o3nav, est COMMENTÉ). S'il est
 activé sans que /var/log/kplex existe, kplex échoue à l'init et SORT → la chaîne
@@ -830,6 +857,9 @@ n2k-mux) résout les identités (ISO Request émises en `--tx-can`, écrites en
 `can_frame`) et publie les **perdants** `(pgn src)` dans `--losers losers.txt` ;
 `n2k-filter` lit ce fichier (rechargé à chaud) et **ne réémet que les trames
 retenues** sur vcan0 + YDRAW/TCP, SANS ré-encodage (recopie de la struct can_frame).
+La liste est réécrite DÈS qu'un verdict change (au plus toutes les 100 ms) et
+relue par n2k-filter toutes les 200 ms : à la période de 5 s, le secours restait
+filtré plusieurs secondes de plus sur le N2K que sur le 0183.
 Perdant = rejet PRIORITÉ ou HORS-RÈGLE ; tout le reste passe (fail-open). Le verdict
 est tenu par (pgn, src, discriminant) mais publié par (pgn, src), seul visible dans
 l'ID CAN : un (pgn, src) n'est perdant que si TOUS ses discriminants récents le sont.
@@ -838,7 +868,8 @@ chaque message et n2k-filter jetait par intermittence ses trames gagnantes. Le D
 le PGN/src se lisent dans l'ID CAN 29 bits → filtrage trame par trame, fast-packet
 transparent. **Charge bus MESURÉE** : le daemon draine son socket --tx-can (qui
 reçoit tout le bus) → trames+DLC exacts → stats `"measured":true` (sinon estimée).
-`ExecStartPre` du unit monte vcan0 + can0@250k au boot. NE PAS activer n2k-mux ET
+`ExecStartPre` du unit monte vcan0 + can0@250k au boot, avec `restart-ms 100`
+(sinon un bus-off laisse can0 muet jusqu'à une intervention). NE PAS activer n2k-mux ET
 n2k-mux-can en même temps (Conflicts). Modules : src/canfilter.c (n2k-filter),
 src/cansock.c (AF_CAN : open, ISO Request, drain charge). Le NGX-1 reste documenté
 pour qui n'a pas d'adaptateur socketcan.

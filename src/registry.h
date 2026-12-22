@@ -78,7 +78,7 @@ typedef struct {
 
 typedef struct {
     reg_device_t dev[REG_MAX_DEVICES];
-    int          n;                  /* nb d'emplacements utilisés (jamais libérés) */
+    int          n;                  /* nb d'emplacements entamés */
 } registry_t;
 
 /* Réinitialise la table. */
@@ -100,9 +100,6 @@ const reg_device_t *registry_observe(registry_t *r, const jsonl_msg_t *m);
 
 /* Device actuellement à l'adresse src, ou NULL. */
 const reg_device_t *registry_by_src(const registry_t *r, int src);
-
-/* Device par identité stable (serial ou unique en décimal), ou NULL. */
-const reg_device_t *registry_by_ident(const registry_t *r, const char *ident);
 
 /* Identité stable de l'adresse src, ou NULL si inconnue / pas encore résolue. */
 const char *registry_ident(const registry_t *r, int src);

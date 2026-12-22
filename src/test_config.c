@@ -12,6 +12,7 @@
 
 #include "config.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int failures = 0;
@@ -142,8 +143,9 @@ int main(void)
     ok("PGN sans [sentence] → tout OK", config_sentence_ok(&c, 129025, "GLL"));
 
     /* config_load depuis un fichier temporaire */
-    const char *path = "/tmp/n2kmux_test.ini";
-    FILE *f = fopen(path, "w");
+    char path[] = "/tmp/n2kmux_test_XXXXXX";
+    int fd = mkstemp(path);
+    FILE *f = fd < 0 ? NULL : fdopen(fd, "w");
     if (f) {
         fputs("[output]\ntalker = II\n[sources]\nGPS = 12345\n", f);
         fclose(f);
@@ -161,6 +163,32 @@ int main(void)
     ok("ligne sans '=' → erreur",
        !config_parse_string(&c3, "[sources]\nceci n'est pas une paire\n"));
     ok("err_line renseigné", c3.err_line == 2);
+
+    /* lignes longues : fichier et chaîne lus À L'IDENTIQUE. Le daemon prenait la
+     * suite d'un long commentaire pour une ligne nouvelle et refusait la config
+     * que l'interface web venait de valider. */
+    static char big[4096];
+    config_t c4;
+    int n = snprintf(big, sizeof big, "[sources]\nGPS = 1 ; ");
+    memset(big + n, 'x', 900);
+    snprintf(big + n + 900, sizeof big - (size_t)n - 900, "\nVER = 2\n");
+    ok("long commentaire : chaîne", config_parse_string(&c4, big) && c4.n_sources == 2);
+    f = fopen(path, "w");
+    if (f) { fputs(big, f); fclose(f); }
+    ok("long commentaire : fichier", config_load(&c4, path) && c4.n_sources == 2);
+    n = snprintf(big, sizeof big, "[ignore]\npgn = 1");
+    for (int i = 0; i < 300; i++) n += snprintf(big + n, sizeof big - (size_t)n, ", 1");
+    ok("ligne de valeurs trop longue : refusée", !config_parse_string(&c4, big) && c4.err_line == 2);
+    f = fopen(path, "w");
+    if (f) { fputs(big, f); fclose(f); }
+    ok("idem depuis un fichier", !config_load(&c4, path) && c4.err_line == 2);
+    remove(path);
+
+    /* « src = SCX » valait 0, adresse légale, ignorée sans un mot */
+    ok("[ignore] : texte refusé", !config_parse_string(&c4, "[ignore]\nsrc = SCX\n"));
+    ok("[ignore] : 40 valeurs", config_parse_string(&c4, "[ignore]\npgn = "
+       "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,"
+       "21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40\n") && config_ignore_pgn(&c4, 40));
 
     fprintf(stderr, "\n--- Récapitulatif ---\néchecs : %d\n", failures);
     return failures ? 1 : 0;

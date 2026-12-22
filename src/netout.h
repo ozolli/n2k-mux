@@ -5,8 +5,8 @@
  * netout.h — Serveur TCP de diffusion (fan-out) d'un flux d'octets.
  *
  * Module générique, indépendant du contenu : il accepte des clients TCP et leur
- * rediffuse les octets qu'on lui pousse. Sert aujourd'hui le flux NMEA 0183 ;
- * réutilisable tel quel pour le futur flux NMEA 2000 arbitré (qtVlm natif).
+ * rediffuse les octets qu'on lui pousse. Sert le flux NMEA 2000 en YDRAW
+ * (n2k-filter, ydraw-bridge) ; le 0183 passe par kplex.
  *
  * Comme le reste du projet : zéro allocation dynamique (table de fds fixe).
  * Sockets non bloquants ; un client trop lent (tampon noyau plein, EAGAIN) perd

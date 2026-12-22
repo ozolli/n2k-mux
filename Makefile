@@ -36,14 +36,15 @@ STATS_OBJ    := $(BUILD)/stats.o
 INIMERGE_OBJ := $(BUILD)/inimerge.o
 # polar : polaires qtVlm (.pol/.csv) + interpolation bilinéaire (simulateur, web).
 POLAR_OBJ    := $(BUILD)/polar.o
-# netout : plomberie TCP fan-out, testée et prête pour le futur flux N2K arbité ;
-# pas encore liée au daemon (cf. test_netout).
+# netout : diffusion TCP vers plusieurs clients (n2k-filter, ydraw-bridge).
 NETOUT_OBJ   := $(BUILD)/netout.o
-# ydraw : formateur YDRAW (Yacht Devices RAW text) pour le N2K réseau vers qtVlm ;
-# testé, pas encore lié au daemon (cf. test_ydraw).
+# ydraw : formateur YDRAW (Yacht Devices RAW text), N2K réseau vers qtVlm
+# (n2k-filter, ydraw-bridge).
 YDRAW_OBJ    := $(BUILD)/ydraw.o
 # sha256 : SHA-256 + HMAC, pour le cookie de session de l'interface web.
 SHA256_OBJ   := $(BUILD)/sha256.o
+# Copie bornée et échappement JSON, partagés
+STRUTIL_OBJ  := $(BUILD)/strutil.o
 # Remplacement atomique de fichier (temporaire + rename), partagé
 ATOMIC_OBJ   := $(BUILD)/atomicfile.o
 # Lecture de lignes sans stdio (n2k-mux, ydraw-bridge)
@@ -52,7 +53,7 @@ LINEREADER_OBJ := $(BUILD)/linereader.o
 DAEMON_OBJ   := $(BUILD)/daemon.o
 
 # Tous les objets du pipeline (hors testeurs)
-CORE_OBJ := $(JSONL_OBJ) $(REGISTRY_OBJ) $(CONFIG_OBJ) $(ARBITER_OBJ) $(NMEA_OBJ) $(MAPPER_OBJ) $(AISDEDUP_OBJ) $(SOURCES_OBJ) $(STATS_OBJ) $(ATOMIC_OBJ)
+CORE_OBJ := $(JSONL_OBJ) $(REGISTRY_OBJ) $(CONFIG_OBJ) $(ARBITER_OBJ) $(NMEA_OBJ) $(MAPPER_OBJ) $(AISDEDUP_OBJ) $(SOURCES_OBJ) $(STATS_OBJ) $(ATOMIC_OBJ) $(STRUTIL_OBJ)
 
 .PHONY: all clean install uninstall test debug
 all: n2k-mux n2k-mux-web n2k-sim n2k-filter ydraw-bridge test_jsonl test_registry test_nmea0183 test_config test_arbiter test_mapper test_aisdedup test_sources test_stats test_netout test_linereader test_ydraw test_inimerge test_polar test_sha256
@@ -82,7 +83,7 @@ test_jsonl: $(JSONL_OBJ) $(BUILD)/test_jsonl.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 # --- Module (b) : registre src->identité + son testeur ---
-test_registry: $(JSONL_OBJ) $(REGISTRY_OBJ) $(BUILD)/test_registry.o
+test_registry: $(JSONL_OBJ) $(REGISTRY_OBJ) $(STRUTIL_OBJ) $(BUILD)/test_registry.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 # --- Module (c) : générateur NMEA 0183 + son testeur ---
@@ -90,23 +91,23 @@ test_nmea0183: $(NMEA_OBJ) $(BUILD)/test_nmea0183.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS) -lm
 
 # --- Module (d) : config INI + son testeur ---
-test_config: $(CONFIG_OBJ) $(BUILD)/test_config.o
+test_config: $(CONFIG_OBJ) $(STRUTIL_OBJ) $(BUILD)/test_config.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 # --- Module (e) : arbitre (sélection) + son testeur ---
-test_arbiter: $(JSONL_OBJ) $(REGISTRY_OBJ) $(CONFIG_OBJ) $(ARBITER_OBJ) $(BUILD)/test_arbiter.o
+test_arbiter: $(JSONL_OBJ) $(REGISTRY_OBJ) $(CONFIG_OBJ) $(ARBITER_OBJ) $(STRUTIL_OBJ) $(BUILD)/test_arbiter.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 # --- Module (e) 2e passe : mapper PGN→0183 + son testeur ---
-test_mapper: $(JSONL_OBJ) $(REGISTRY_OBJ) $(CONFIG_OBJ) $(ARBITER_OBJ) $(NMEA_OBJ) $(MAPPER_OBJ) $(BUILD)/test_mapper.o
+test_mapper: $(JSONL_OBJ) $(REGISTRY_OBJ) $(CONFIG_OBJ) $(ARBITER_OBJ) $(NMEA_OBJ) $(MAPPER_OBJ) $(STRUTIL_OBJ) $(BUILD)/test_mapper.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS) -lm
 
 # --- Module AIS : dédup/fusion par MMSI + son testeur ---
-test_aisdedup: $(JSONL_OBJ) $(REGISTRY_OBJ) $(CONFIG_OBJ) $(AISDEDUP_OBJ) $(BUILD)/test_aisdedup.o
+test_aisdedup: $(JSONL_OBJ) $(REGISTRY_OBJ) $(CONFIG_OBJ) $(AISDEDUP_OBJ) $(STRUTIL_OBJ) $(BUILD)/test_aisdedup.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 # --- Module sources (pont daemon→UI web) + son testeur ---
-test_sources: $(JSONL_OBJ) $(REGISTRY_OBJ) $(SOURCES_OBJ) $(ATOMIC_OBJ) $(BUILD)/test_sources.o
+test_sources: $(JSONL_OBJ) $(REGISTRY_OBJ) $(SOURCES_OBJ) $(ATOMIC_OBJ) $(STRUTIL_OBJ) $(BUILD)/test_sources.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 # --- Module stats (débit / charge de bus estimée) + son testeur ---
@@ -130,7 +131,7 @@ test_polar: $(POLAR_OBJ) $(BUILD)/test_polar.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS) -lm
 
 # --- Fusion INI (préservation des commentaires) + son testeur ---
-test_inimerge: $(INIMERGE_OBJ) $(CONFIG_OBJ) $(BUILD)/test_inimerge.o
+test_inimerge: $(INIMERGE_OBJ) $(CONFIG_OBJ) $(STRUTIL_OBJ) $(BUILD)/test_inimerge.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 # --- SHA-256 / HMAC (cookie de session web) + son testeur ---
@@ -142,7 +143,7 @@ n2k-mux: $(CORE_OBJ) $(BUILD)/cansock.o $(BUILD)/busmap.o $(LINEREADER_OBJ) $(DA
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS) -lm
 
 # --- Interface web de gestion (zéro dépendance) ---
-n2k-mux-web: $(CONFIG_OBJ) $(INIMERGE_OBJ) $(POLAR_OBJ) $(SHA256_OBJ) $(ATOMIC_OBJ) $(BUILD)/web.o
+n2k-mux-web: $(CONFIG_OBJ) $(INIMERGE_OBJ) $(POLAR_OBJ) $(SHA256_OBJ) $(ATOMIC_OBJ) $(STRUTIL_OBJ) $(BUILD)/web.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS) -lm
 
 # --- Outil de test : pont canboat/actisense → YDRAW → TCP (pour qtVlm N2K) ---
@@ -154,7 +155,7 @@ n2k-sim: $(BUILD)/simulator.o $(POLAR_OBJ) $(ATOMIC_OBJ)
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS) -lm
 
 # --- Filtre N2K→N2K socketcan (frame-passthrough can0 → vcan0 + YDRAW/TCP) ---
-n2k-filter: $(BUILD)/canfilter.o $(YDRAW_OBJ) $(NETOUT_OBJ)
+n2k-filter: $(BUILD)/canfilter.o $(BUILD)/cansock.o $(YDRAW_OBJ) $(NETOUT_OBJ)
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 # --- Tests : tous les testeurs + captures de samples/ + bout-en-bout ---------
@@ -221,6 +222,8 @@ uninstall:
 	rm -f $(DESTDIR)/etc/systemd/system/n2k-mux-web.service
 	rm -f $(DESTDIR)/etc/default/n2k-mux.example
 	rm -f $(DESTDIR)/etc/n2k-mux/n2k-mux.ini.example
+	rm -f $(DESTDIR)/etc/n2k-mux/n2k-sim.ini.example
+	rm -f $(DESTDIR)/etc/n2k-mux/kplex.conf.example
 
 clean:
 	rm -rf $(BUILD) n2k-mux n2k-mux-web n2k-sim n2k-filter ydraw-bridge test_jsonl test_registry test_nmea0183 test_config test_arbiter test_mapper test_aisdedup test_sources test_stats test_netout test_linereader test_ydraw test_inimerge test_polar test_sha256

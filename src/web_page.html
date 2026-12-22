@@ -91,7 +91,7 @@ t_hz:'Fréquence d’arrivée mesurée du PGN (messages par seconde, toutes sour
 t_ign:'Ignorer complètement ce PGN : ni arbitrage, ni sortie 0183/N2K ([ignore] pgn)',
 measured:'mesuré',estimated:'estimé',frames_s:'trames/s',sent_s:'phrases/s',
 names_saved:'Noms enregistrés et rechargés.',arb_saved:'Arbitrage enregistré et rechargé.',rej_line:'Refusé — ligne ',err_pfx:'Erreur : ',
-no_src:'Aucune source vue (le daemon tourne ?).',na_src:'sources.json indisponible.',na_bm:'busmap/rules indisponible (daemon avec --busmap ?).',
+no_src:'Aucune source vue (le daemon tourne ?).',line:'ligne ',na_src:'sources.json ou config indisponible.',na_bm:'busmap/rules indisponible (daemon avec --busmap ?).',
 to_name:'à nommer',ignore_lbl:'ignorer',show_unseen:'PGN non vus',arb_none:'Aucun PGN vu pour l’instant (le bus émet ? sinon, cocher « PGN non vus »).',
 stale:'FLUX MORT : aucun message depuis',stale_never:'FLUX MORT : aucun message reçu',
 tab_sim:'Simulateur',sim_on:'Simulateur actif',
@@ -147,7 +147,7 @@ t_hz:'Measured arrival rate of the PGN (messages per second, all sources combine
 t_ign:'Completely ignore this PGN: no arbitration, no 0183/N2K output ([ignore] pgn)',
 measured:'measured',estimated:'estimated',frames_s:'frames/s',sent_s:'sentences/s',
 names_saved:'Names saved and reloaded.',arb_saved:'Arbitration saved and reloaded.',rej_line:'Rejected — line ',err_pfx:'Error: ',
-no_src:'No source seen (is the daemon running?).',na_src:'sources.json unavailable.',na_bm:'busmap/rules unavailable (daemon with --busmap?).',
+no_src:'No source seen (is the daemon running?).',line:'line ',na_src:'sources.json or config unavailable.',na_bm:'busmap/rules unavailable (daemon with --busmap?).',
 to_name:'to name',ignore_lbl:'ignore',show_unseen:'unseen PGNs',arb_none:'No PGN seen yet (is the bus active? otherwise tick “unseen PGNs”).',
 stale:'STREAM DEAD: no message for',stale_never:'STREAM DEAD: no message received',
 tab_sim:'Simulator',sim_on:'Simulator running',
@@ -199,7 +199,10 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
  if(b.dataset.t==='sources')renderSources();
  if(b.dataset.t==='sim')loadSim();
 });
-async function jget(u){const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.json()}
+// Erreur : le message du serveur s'il en donne un (config refusée : cause et ligne).
+async function jget(u){const r=await fetch(u);if(!r.ok){let e=null;try{e=await r.json();}catch(x){}
+ throw new Error(e&&e.err?e.err+(e.line?' ('+T('line')+e.line+')':''):r.status);}return r.json()}
+const why=e=>' '+esc(e&&e.message||'');
 function smsg(t,cls){const m=$('#src_msg');m.textContent=t;m.className=t?(cls||'ok'):'';}
 async function renderSources(){try{const r=await Promise.all([jget('/api/sources'),jget('/api/rules')]);const a=r[0],ru=r[1];
  a.sort((x,y)=>x.src-y.src);
@@ -219,7 +222,7 @@ async function renderSources(){try{const r=await Promise.all([jget('/api/sources
   +'<td><code>'+esc(s.ident)+'</code></td><td>'+esc(s.model||s.mfg||'')+'</td>'
   +'<td>'+(s.pgns||[]).slice().sort((p,q)=>p.pgn-q.pgn).map(p=>'<span class=pill>'+p.pgn+'</span>').join('')+'</td></tr>';}
  h+='</table>';$('#src_body').innerHTML='<div class=card>'+(a.length?h:'<p><small>'+T('no_src')+'</small></p>')+'</div>';
-}catch(e){$('#src_body').innerHTML='<p><small>'+T('na_src')+'</small></p>';}}
+}catch(e){$('#src_body').innerHTML='<p><small>'+T('na_src')+why(e)+'</small></p>';}}
 // Fusion des noms saisis dans la config. `shown` : identité → nom saisi, pour
 // les SEULS appareils affichés (vus depuis le démarrage du daemon). Une source
 // configurée mais absente du tableau (appareil éteint, ou chaîne simulée qui
@@ -236,8 +239,9 @@ function mergeSrcNames(ru,shown){const rn=new Map(),sources=[],done=new Set();
 async function saveSrc(){try{const ru=await jget('/api/rules');
  const shown=new Map();document.querySelectorAll('#src_body input[data-ident]').forEach(i=>{shown.set(i.dataset.ident,i.value.trim());});
  const mg=mergeSrcNames(ru,shown),sources=mg.sources,rules=mg.rules;
- const igs=[];document.querySelectorAll('#src_body input.ig:checked').forEach(i=>igs.push(+i.dataset.src));
- const ignore={src:igs,pgn:(ru.ignore&&ru.ignore.pgn)||[]};
+ // [ignore] src : les adresses du tableau selon leur case, les AUTRES gardées.
+ const igs=new Set((ru.ignore&&ru.ignore.src)||[]);document.querySelectorAll('#src_body input.ig').forEach(i=>{igs[i.checked?'add':'delete'](+i.dataset.src);});
+ const ignore={src:[...igs].sort((a,b)=>a-b),pgn:(ru.ignore&&ru.ignore.pgn)||[]};
  const res=await fetch('/api/config',{method:'POST',headers:{'X-N2K-Mux':'1'},body:genIni(ru.talker,sources,rules,ignore,ru.rates,ru.no_n2k,ru.no_0183,ru.talkers,ru.sentences)});const d=await res.json();
  d.ok?smsg(T('names_saved'),'ok'):smsg(T('rej_line')+(d.line||'?')+' : '+(d.err||''),'err');
  if(d.ok)setTimeout(renderSources,2500);
@@ -254,11 +258,11 @@ async function updateLoad(){if(!ARB)return;try{const d=await jget('/api/stats');
   const c=$('#ld'+i);if(c){const hz=m[pg];c.innerHTML=hz?(H(1,hz)+'<small> Hz</small>'):'';}
   const tc=$('#tot'+i);if(tc){const tt=mt[pg];tc.textContent=tt?tt:'';}}
 }catch(e){}}
-const PGNNAME={129025:'Position',129026:'COG/SOG',129029:'Position GNSS',129539:'DOP',129540:'Satellites',126992:'Heure',127250:'Cap',127251:'Giration',127257:'Attitude',130306:'Vent',127245:'Barre',129291:'Courant',128259:'Vitesse surface',128267:'Profondeur',128275:'Loch',130316:'Température',130314:'Pression',129038:'AIS pos A',129039:'AIS pos B',129040:'AIS pos B',129041:'AIS AtoN',129794:'AIS statique A',129809:'AIS statique 24A',129810:'AIS statique 24B',60928:'ISO Address Claim',126996:'Product Info',126993:'Heartbeat',59904:'ISO Request'};
-const PGNNAME_EN={129029:'GNSS position',126992:'Time',127250:'Heading',127251:'Rate of turn',130306:'Wind',127245:'Rudder',129291:'Current',128259:'Water speed',128267:'Depth',128275:'Log',130316:'Temperature',130314:'Pressure',129794:'AIS static A',129809:'AIS static 24A',129810:'AIS static 24B'};
+const PGNNAME={129025:'Position',129026:'COG/SOG',129029:'Position GNSS',129539:'DOP',129540:'Satellites',126992:'Heure',127250:'Cap',127251:'Giration',127257:'Attitude',130842:'Gyromètre',130306:'Vent',127245:'Barre',129291:'Courant',128259:'Vitesse surface',128267:'Profondeur',128275:'Loch',130316:'Température',130312:'Température (ancien)',130314:'Pression',129038:'AIS pos A',129039:'AIS pos B',129040:'AIS pos B',129041:'AIS AtoN',129794:'AIS statique A',129809:'AIS statique 24A',129810:'AIS statique 24B',60928:'ISO Address Claim',126996:'Product Info',126993:'Heartbeat',59904:'ISO Request'};
+const PGNNAME_EN={129029:'GNSS position',126992:'Time',127250:'Heading',127251:'Rate of turn',130842:'Rate gyro',130306:'Wind',127245:'Rudder',129291:'Current',128259:'Water speed',128267:'Depth',128275:'Log',130316:'Temperature',130312:'Temperature (old)',130314:'Pressure',129794:'AIS static A',129809:'AIS static 24A',129810:'AIS static 24B'};
 function pgnName(p){return (lang==='en'?(PGNNAME_EN[p]||PGNNAME[p]):PGNNAME[p])||'';}
 const ST={accept:['émis','sent','bok'],reject_priority:['supplanté','superseded','blo'],not_in_rule:['hors-règle','not in rule','bnu'],no_rule:['non réglé','no rule','bnu'],unconfigured:['non configuré','unconfigured','bnu'],unknown_src:['identité ?','identity?','bnu'],ignored:['ignoré','ignored','bnu']};
-const PGN2SENT={129025:['GLL'],129026:['VTG'],129029:['GGA','RMC'],129539:['GSA'],129540:['GSV'],126992:['ZDA'],127250:['HDG','HDM','HDT'],127251:['ROT'],127257:['XDR'],130306:['MWV','MWD'],127245:['RSA'],129291:['VDR'],128259:['VHW'],128267:['DPT'],128275:['VLW'],130316:['MTW','MDA'],130314:['MDA']};
+const PGN2SENT={129025:['GLL'],129026:['VTG'],129029:['GGA','RMC'],129539:['GSA'],129540:['GSV'],126992:['ZDA'],127250:['HDG','HDM','HDT'],127251:['ROT'],127257:['XDR'],130842:['ROT','XDR'],130306:['MWV','MWD'],127245:['RSA'],129291:['VDR'],128259:['VHW'],128267:['DPT'],128275:['VLW'],130316:['MTW','MDA'],130312:['MTW','MDA'],130314:['MDA']};
 const AISPGN=[129038,129039,129040,129041,129793,129794,129795,129796,129797,129798,129801,129802,129809,129810];
 // Modes qui ont un EFFET pour ce PGN (cf. config_mode_effective côté C) :
 // min = profondeur, max = loch, fusion = AIS. Un mode déjà présent dans la
@@ -278,7 +282,7 @@ function amsg(t,cls){const m=$('#arb_msg');m.textContent=t;m.className=t?(cls||'
 async function loadArb(){try{
  const r=await Promise.all([jget('/api/busmap'),jget('/api/rules')]);const bm=r[0],ru=r[1];
  const rmap={};for(const x of (ru.rules||[]))rmap[akey(x.pgn,x.disc)]=x;
- ARB={talker:ru.talker||'II',sources:ru.sources||[],rates:ru.rates||[],ignore:ru.ignore||{src:[],pgn:[]},units:[]};
+ ARB={ru:ru,talker:ru.talker||'II',sources:ru.sources||[],rates:ru.rates||[],ignore:ru.ignore||{src:[],pgn:[]},units:[]};
  const seen={};
  for(const u of (bm.units||[])){const k=akey(u.pgn,u.disc);seen[k]=1;const x=rmap[k];
   ARB.units.push({pgn:u.pgn,disc:u.disc,mode:x?x.mode:'priority',sel:x?x.sources.slice():[],obs:u.sources.slice()});}
@@ -292,7 +296,7 @@ async function loadArb(){try{
   const off=no.indexOf(u.pgn)>=0;u.on={};u.types.forEach(t=>{u.on[t]=!off&&(sm[u.pgn]===undefined||sm[u.pgn].indexOf(t)>=0);});
   u.hasRate=PGN2SENT[u.pgn]!==undefined;u.o183ms=u.hasRate?rateOf(PGN2SENT[u.pgn][0]):'';u.tk=tkm[u.pgn]||'';u.ign=ig.indexOf(u.pgn)>=0;}
  amsg('');drawArb();updateLoad();
-}catch(e){$('#arb_body').innerHTML='<p><small>'+T('na_bm')+'</small></p>';}}
+}catch(e){$('#arb_body').innerHTML='<p><small>'+T('na_bm')+why(e)+'</small></p>';}}
 function drawArb(){const dtk=ARB.talker||'II';let h='<table class=arb><tr>'
   +'<th title="'+esc(T('t_pgn'))+'">PGN</th>'
   +'<th title="'+esc(T('t_mode'))+'">'+T('a_mode')+'</th>'
@@ -326,14 +330,17 @@ function drawArb(){const dtk=ARB.talker||'II';let h='<table class=arb><tr>'
   if(!cand.length&&!u.obs.length)h+='<small>—</small>';
   h+='</td><td class=c id=tot'+ui+'></td><td class=c id=ld'+ui+'></td></tr>';}
  h+='</table>';if(!shown)h+='<p style="margin:.4em"><small>'+T('arb_none')+'</small></p>';$('#arb_body').innerHTML='<div class=card>'+h+'</div>';}
+// N2K, phrases, talker et « ignorer » valent pour le PGN ENTIER dans la config.
+// Un PGN à discriminants occupe plusieurs lignes : elles changent ensemble.
+function samePgn(ui,fn){const p=ARB.units[ui].pgn,l=ARB.units.filter(x=>x.pgn===p);l.forEach(fn);if(l.length>1)drawArb();}
 $('#arb_body').addEventListener('change',e=>{const t=e.target,u=+t.dataset.u;
  if(t.dataset.act==='tog'){const nm=ARB.units[u].cand[+t.dataset.ci],s=ARB.units[u].sel,i=s.indexOf(nm);if(i>=0)s.splice(i,1);else s.push(nm);drawArb();}
  else if(t.dataset.act==='mode'){ARB.units[u].mode=t.value;}
- else if(t.dataset.act==='n2k'){ARB.units[u].n2k=t.checked;}
- else if(t.dataset.act==='o183'){ARB.units[u].on[t.dataset.ty]=t.checked;}
+ else if(t.dataset.act==='n2k'){samePgn(u,x=>{x.n2k=t.checked;});}
+ else if(t.dataset.act==='o183'){samePgn(u,x=>{x.on[t.dataset.ty]=t.checked;});}
  else if(t.dataset.act==='int'){setInt(u,t.value);}
- else if(t.dataset.act==='tk'){ARB.units[u].tk=(t.value||'').trim().toUpperCase();}
- else if(t.dataset.act==='ign'){ARB.units[u].ign=t.checked;drawArb();}});
+ else if(t.dataset.act==='tk'){samePgn(u,x=>{x.tk=(t.value||'').trim().toUpperCase();});}
+ else if(t.dataset.act==='ign'){samePgn(u,x=>{x.ign=t.checked;});drawArb();}});
 $('#arb_body').addEventListener('click',e=>{const t=e.target;if(t.dataset.act!=='mv')return;const u=+t.dataset.u,i=+t.dataset.i,d=+t.dataset.d,s=ARB.units[u].sel,j=i+d;if(j<0||j>=s.length)return;const x=s[i];s[i]=s[j];s[j]=x;drawArb();});
 function genIni(talker,sources,rules,ignore,rates,no_n2k,no_0183,talkers,sentences){let o='[output]\ntalker = '+(talker||'II')+'\n';
  if(no_n2k&&no_n2k.length)o+='no_n2k = '+no_n2k.join(', ')+'\n';
@@ -347,14 +354,21 @@ function genIni(talker,sources,rules,ignore,rates,no_n2k,no_0183,talkers,sentenc
  if(talkers&&talkers.length){o+='\n[talker]\n';for(const t of talkers)o+=t.pgn+' = '+t.tk+'\n';}
  if(sentences&&sentences.length){o+='\n[sentence]\n';for(const s of sentences)o+=s.pgn+' = '+s.types.join(', ')+'\n';}
  return o;}
-$('#arb_save').onclick=async()=>{const rules=ARB.units.filter(u=>u.sel.length).map(u=>({pgn:u.pgn,disc:u.disc,mode:u.mode,sources:u.sel}));
- const noN=ARB.units.filter(u=>!u.n2k).map(u=>u.pgn),noO=[],sents=[];
- for(const u of ARB.units){if(!u.types.length)continue;const on=u.types.filter(t=>u.on[t]);
-  if(!on.length)noO.push(u.pgn);else if(on.length<u.types.length)sents.push({pgn:u.pgn,types:on});}
- const tks=ARB.units.filter(u=>u.tk&&u.tk!==(ARB.talker||'II')).map(u=>({pgn:u.pgn,tk:u.tk}));
- const ip=[];for(const u of ARB.units)if(u.ign&&ip.indexOf(u.pgn)<0)ip.push(u.pgn);
- const ign={src:(ARB.ignore&&ARB.ignore.src)||[],pgn:ip};
- const r=await fetch('/api/config',{method:'POST',headers:{'X-N2K-Mux':'1'},body:genIni(ARB.talker,ARB.sources,rules,ign,ARB.rates,noN,noO,tks,sents)});const d=await r.json();
+// INI correspondant au tableau. Les réglages d'un PGN SANS ligne (jamais vu et
+// sans règle), ou dont la ligne n'a pas la colonne, sont repris tels quels de la
+// config lue : la page ne doit pas effacer ce qu'elle ne montre pas.
+function arbIni(){const A=ARB,ru=A.ru||{},by=new Map();for(const u of A.units)if(!by.has(u.pgn))by.set(u.pgn,u);
+ const us=[...by.values()],num=(a,b)=>a-b,keep=(l,shown)=>(l||[]).filter(x=>!shown(by.get(x.pgn||x)));
+ const typed=u=>u&&u.types.length>0,on=u=>u.types.filter(t=>u.on[t]);
+ const noN=[...new Set([...us.filter(u=>!u.n2k).map(u=>u.pgn),...keep(ru.no_n2k,u=>u)])].sort(num);
+ const noO=[...new Set([...us.filter(u=>typed(u)&&!on(u).length).map(u=>u.pgn),...keep(ru.no_0183,typed)])].sort(num);
+ const sents=[...us.filter(u=>typed(u)&&on(u).length&&on(u).length<u.types.length).map(u=>({pgn:u.pgn,types:on(u)})),...keep(ru.sentences,typed)];
+ const tks=[...us.filter(u=>u.tk&&u.tk!==(A.talker||'II')).map(u=>({pgn:u.pgn,tk:u.tk})),...keep(ru.talkers,u=>u)];
+ const rules=A.units.filter(u=>u.sel.length).map(u=>({pgn:u.pgn,disc:u.disc,mode:u.mode,sources:u.sel}));
+ const ign={src:(A.ignore&&A.ignore.src)||[],pgn:us.filter(u=>u.ign).map(u=>u.pgn)};
+ return genIni(A.talker,A.sources,rules,ign,A.rates,noN,noO,tks,sents);}
+$('#arb_save').onclick=async()=>{if(!ARB)return;
+ const r=await fetch('/api/config',{method:'POST',headers:{'X-N2K-Mux':'1'},body:arbIni()});const d=await r.json();
  d.ok?amsg(T('arb_saved'),'ok'):amsg(T('rej_line')+(d.line||'?')+' : '+(d.err||''),'err');if(d.ok)setTimeout(loadArb,2500);};
 $('#arb_reload').onclick=loadArb;
 $('#arb_unseen').checked=localStorage.getItem('arb_unseen')==='1';

@@ -19,8 +19,11 @@
  *       min/fusion : toutes les sources listées et vivantes sont retenues
  *                    (la combinaison min / la dédup MMSI se fera au mapping).
  *
- * Vivacité (failover) : une source est « vivante » si vue depuis moins de
- * timeout_ms. Si la source prioritaire se tait, la suivante prend le relais.
+ * Vivacité (failover) : une source est « vivante » si elle a publié sa DONNÉE
+ * depuis moins de timeout_ms. Si la source prioritaire se tait, ou émet sans
+ * donnée (GPS sans point), la suivante prend le relais ; elle le rend dès que
+ * la donnée revient. Si aucune source n'a de donnée, la première qui émet reste
+ * retenue (phrases vides, marquées invalides).
  * L'horloge (now_ms, monotone) est fournie par l'appelant (testable).
  *
  * Exclusions appliquées d'office : src < 0 (absent) et PGN >= 262144 (messages
@@ -49,7 +52,7 @@ typedef enum {
     ARB_REJECT_UNCONFIGURED,  /* src résolu mais identité absente de [sources] */
     ARB_REJECT_NOT_IN_RULE,   /* source configurée mais hors liste de cette règle */
     ARB_REJECT_UNKNOWN_SRC,   /* identité pas encore résolue par le registre */
-    ARB_IGNORED               /* exclu (src<=0 / PGN>=262144 / [ignore]) */
+    ARB_IGNORED               /* exclu (src<0 / PGN>=262144 / [ignore]) */
 } arb_result_t;
 
 typedef struct {
@@ -61,20 +64,20 @@ typedef struct {
     char              discriminant[CFG_DISC_LEN]; /* valeur observée ("" si aucun) */
 } arb_decision_t;
 
+/* Dernière fois qu'une source a été vue. */
+typedef struct { uint64_t t; bool seen; } arb_live_t;
+
 typedef struct {
     const config_t   *cfg;
     const registry_t *reg;
     unsigned          timeout_ms;
     /* vivacité par (règle, slot de source) */
-    uint64_t          last_seen[CFG_MAX_RULES][CFG_MAX_PRIO];
-    bool              seen[CFG_MAX_RULES][CFG_MAX_PRIO];
+    arb_live_t        any[CFG_MAX_RULES][CFG_MAX_PRIO];    /* a émis */
+    arb_live_t        data[CFG_MAX_RULES][CFG_MAX_PRIO];   /* a publié sa donnée */
 } arbiter_t;
 
 /* Initialise. cfg et reg doivent rester valides pendant toute la durée de vie. */
 void arbiter_init(arbiter_t *a, const config_t *cfg, const registry_t *reg);
-
-/* Ajuste le délai de vivacité (failover). 0 = valeur par défaut. */
-void arbiter_set_timeout(arbiter_t *a, unsigned timeout_ms);
 
 /* Décide du sort d'un message. Met à jour la vivacité interne. */
 arb_decision_t arbiter_decide(arbiter_t *a, const jsonl_msg_t *m, uint64_t now_ms);

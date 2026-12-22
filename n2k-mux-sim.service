@@ -24,9 +24,8 @@ Conflicts=n2k-mux.service n2k-mux-can.service kplex.service
 # ordre, quel qu'il soit, systemd fait passer l'ARRÊT avant le DÉMARRAGE, dans
 # les deux sens de la bascule.
 After=n2k-mux.service n2k-mux-can.service
-# Même politique que les chaînes réelles : on insiste avant de renoncer.
-StartLimitIntervalSec=600
-StartLimitBurst=20
+# Même politique que les chaînes réelles : aucune limite de relances.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -58,8 +57,9 @@ LogsDirectory=kplex
 # Garde-fou : tue tout n2kd résiduel (ports 2597-2602 sinon occupés).
 ExecStartPre=-/bin/sh -c 'pkill -f "[n]2kd" 2>/dev/null || true'
 # Bus réel monté pour l'AIS relayé, comme le fait n2k-mux-can (déjà monté :
-# la commande échoue sans dommage). Jamais bloquant.
-ExecStartPre=-/bin/sh -c 'ip link set "$CANIF" up type can bitrate "$CAN_BITRATE" 2>/dev/null; true'
+# la commande échoue sans dommage). Jamais bloquant. restart-ms : cf.
+# n2k-mux-can.service.
+ExecStartPre=-/bin/sh -c 'ip link set "$CANIF" type can restart-ms 100 2>/dev/null; ip link set "$CANIF" up type can bitrate "$CAN_BITRATE" 2>/dev/null; true'
 ExecStart=/usr/local/bin/n2k-mux-sim-run
 
 Restart=always

@@ -6,7 +6,8 @@
  *
  * Invariant maintenu : au plus un enregistrement `used` par adresse src
  * (les autres références à cette adresse sont détachées, src = N2K_ADDR_NULL).
- * Les emplacements ne sont jamais libérés : `n` est le high-water mark.
+ * `n` est le high-water mark ; un enregistrement sans adresse ni Unique Number
+ * n'est plus retrouvable par rien : son emplacement est réutilisé (alloc_dev).
  *
  * Corrélation des deux PGN d'identité :
  *   - 60928 porte le Unique Number : identifiant matériel fiable. On suit le
@@ -16,19 +17,9 @@
  */
 
 #include "registry.h"
+#include "strutil.h"
 #include <string.h>
 #include <stdio.h>
-
-/* Copie bornée, toujours terminée NUL (strlcpy n'est pas portable). */
-static void cpy(char *dst, size_t sz, const char *src)
-{
-    if (!sz)
-        return;
-    size_t i = 0;
-    for (; src[i] && i + 1 < sz; i++)
-        dst[i] = src[i];
-    dst[i] = '\0';
-}
 
 static reg_device_t *find_by_src(registry_t *r, int src)
 {
@@ -40,11 +31,17 @@ static reg_device_t *find_by_src(registry_t *r, int src)
     return NULL;
 }
 
-static reg_device_t *find_by_unique(registry_t *r, uint32_t u)
+/* Le Unique Number n'est unique que CHEZ UN FABRICANT (ISO 11783-5) : deux
+ * marques peuvent porter le même. Sans le fabricant, elles se volaient leur
+ * enregistrement à chaque claim. Fabricant inconnu d'un côté : le numéro seul. */
+static reg_device_t *find_by_unique(registry_t *r, uint32_t u, const char *mfg)
 {
-    for (int i = 0; i < r->n; i++)
-        if (r->dev[i].used && r->dev[i].has_unique && r->dev[i].unique == u)
-            return &r->dev[i];
+    for (int i = 0; i < r->n; i++) {
+        reg_device_t *d = &r->dev[i];
+        if (d->used && d->has_unique && d->unique == u &&
+            (!mfg[0] || !d->mfg[0] || strcmp(d->mfg, mfg) == 0))
+            return d;
+    }
     return NULL;
 }
 
@@ -56,12 +53,26 @@ static void detach_addr(registry_t *r, int src, const reg_device_t *keep)
             r->dev[i].src = N2K_ADDR_NULL;
 }
 
-/* Alloue un emplacement neuf (sans adresse). NULL si table pleine. */
+/* Alloue un emplacement neuf (sans adresse). Un orphelin (sans adresse ni
+ * Unique Number) est repris d'abord ; table pleine, tout enregistrement sans
+ * adresse. Sans ce recyclage, chaque réattribution d'adresse perdait une case,
+ * et la table saturée ne reconnaissait plus aucun appareil. NULL si les 64
+ * cases ont toutes une adresse. */
 static reg_device_t *alloc_dev(registry_t *r)
 {
-    if (r->n >= REG_MAX_DEVICES)
-        return NULL;
-    reg_device_t *d = &r->dev[r->n++];
+    reg_device_t *d = NULL;
+    for (int i = 0; i < r->n; i++) {
+        reg_device_t *x = &r->dev[i];
+        if (x->src != N2K_ADDR_NULL)
+            continue;
+        if (!x->has_unique) { d = x; break; }
+        if (!d && r->n >= REG_MAX_DEVICES) d = x;
+    }
+    if (!d) {
+        if (r->n >= REG_MAX_DEVICES)
+            return NULL;
+        d = &r->dev[r->n++];
+    }
     memset(d, 0, sizeof *d);
     d->used = true;
     d->src  = N2K_ADDR_NULL;
@@ -96,7 +107,7 @@ static void bump_pgn(reg_device_t *d, int pgn)
 static void recompute_ident(reg_device_t *d)
 {
     if (d->serial[0])
-        cpy(d->ident, sizeof d->ident, d->serial);
+        str_copy(d->ident, sizeof d->ident, d->serial);
     else if (d->has_unique)
         snprintf(d->ident, sizeof d->ident, "%lu", (unsigned long)d->unique);
     else
@@ -111,14 +122,20 @@ static reg_device_t *from_claim(registry_t *r, const jsonl_msg_t *m)
     uint32_t u = 0;
     double   v;
 
-    if (jsonl_get_num(m, "Unique Number", &v)) {
+    const char *mfg = "";
+    jsonl_get_str(m, "Manufacturer Code", &mfg);
+    char mfgc[REG_MFG_LEN];                 /* tronqué comme d->mfg : comparable */
+    str_copy(mfgc, sizeof mfgc, mfg);
+
+    /* borné AVANT le cast : hors plage, il est indéfini */
+    if (jsonl_get_num(m, "Unique Number", &v) && v >= 0 && v <= UINT32_MAX) {
         u = (uint32_t)v;
         has_u = true;
     }
 
     reg_device_t *d = NULL;
     if (has_u) {
-        d = find_by_unique(r, u);
+        d = find_by_unique(r, u, mfgc);
         if (d) {
             /* device connu : a-t-il changé d'adresse ? */
             if (d->src != src) {
@@ -150,11 +167,10 @@ static reg_device_t *from_claim(registry_t *r, const jsonl_msg_t *m)
     if (!d)
         return NULL;
 
-    const char *name;
-    if (jsonl_get_str(m, "Manufacturer Code", &name))
-        cpy(d->mfg, sizeof d->mfg, name);
+    if (mfgc[0])
+        str_copy(d->mfg, sizeof d->mfg, mfgc);
     double mc;
-    if (jsonl_get_num(m, "Manufacturer Code", &mc)) {
+    if (jsonl_get_num(m, "Manufacturer Code", &mc) && mc >= 0 && mc <= 0xffff) {
         d->mfg_code = (int)mc;
         d->has_mfg = true;
     }
@@ -166,9 +182,9 @@ static void from_product(reg_device_t *d, const jsonl_msg_t *m)
 {
     const char *s;
     if (jsonl_get_str(m, "Model Serial Code", &s) && s[0])
-        cpy(d->serial, sizeof d->serial, s);
+        str_copy(d->serial, sizeof d->serial, s);
     if (jsonl_get_str(m, "Model ID", &s) && s[0])
-        cpy(d->model, sizeof d->model, s);
+        str_copy(d->model, sizeof d->model, s);
 }
 
 void registry_init(registry_t *r)
@@ -206,16 +222,6 @@ const reg_device_t *registry_by_src(const registry_t *r, int src)
         return NULL;
     for (int i = 0; i < r->n; i++)
         if (r->dev[i].used && r->dev[i].src == src)
-            return &r->dev[i];
-    return NULL;
-}
-
-const reg_device_t *registry_by_ident(const registry_t *r, const char *ident)
-{
-    if (!r || !ident || !ident[0])
-        return NULL;
-    for (int i = 0; i < r->n; i++)
-        if (r->dev[i].used && strcmp(r->dev[i].ident, ident) == 0)
             return &r->dev[i];
     return NULL;
 }

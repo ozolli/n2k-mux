@@ -20,7 +20,7 @@
  *
  * Mode min (PGN 128267, profondeur) : le mapper retient la dernière profondeur
  * de chaque source vivante et émet un DPT à la valeur MINIMALE (sécurité).
- * Mode fusion (AIS / VDM) : non géré ici — question ouverte (déléguer à n2kd ?).
+ * Mode fusion (AIS / VDM) : non géré ici, délégué à n2kd (cf. aisdedup).
  */
 
 #ifndef N2KMUX_MAPPER_H
@@ -52,36 +52,25 @@ typedef struct {
     int    n;
 } map_out_t;
 
+/* Une valeur mémorisée et sa date (cf. val_set / val_get). */
+typedef struct { double v; uint64_t t; bool seen; } map_val_t;
+
 typedef struct {
-    char     talker[3];
-    unsigned timeout_ms;                 /* vivacité des sources de profondeur */
-    /* état du mode min (PGN 128267), par slot de source de la règle */
-    double   depth[CFG_MAX_PRIO];
-    uint64_t depth_t[CFG_MAX_PRIO];
-    bool     depth_seen[CFG_MAX_PRIO];
-    /* état du mode max (PGN 128275, loch), par slot de source de la règle */
-    double   log_total[CFG_MAX_PRIO];
-    double   log_trip[CFG_MAX_PRIO];
-    uint64_t log_t[CFG_MAX_PRIO];
-    bool     log_seen[CFG_MAX_PRIO];
+    char      talker[3];
+    unsigned  timeout_ms;                /* vivacité des sources min / max */
+    /* modes min (128267, profondeur) et max (128275, loch), par slot de source */
+    map_val_t depth[CFG_MAX_PRIO];
+    map_val_t log[CFG_MAX_PRIO];
     /* état MDA : pression et température d'air viennent de DEUX PGN distincts
      * mais ne font qu'UNE phrase. On mémorise la dernière valeur de chacune
      * pour les émettre ensemble (sinon chaque PGN émettait sa propre MDA en
      * vidant le champ de l'autre). */
-    double   mda_press;                  /* bar (130314) */
-    uint64_t mda_press_t;
-    bool     mda_press_seen;
-    double   mda_air;                    /* °C (130316 / Outside) */
-    uint64_t mda_air_t;
-    bool     mda_air_seen;
+    map_val_t mda_press;                 /* bar (130314) */
+    map_val_t mda_air;                   /* °C (130316 / Outside) */
     /* état RMC : valeurs empruntées à d'autres PGN pour compléter la phrase. */
-    double   rmc_sog_kn;                 /* nœuds (129026) */
-    double   rmc_cog_true;               /* deg vrais (129026) */
-    uint64_t rmc_sog_t;
-    bool     rmc_sog_seen;
-    double   rmc_variation;              /* deg signés, Est + (127250) */
-    uint64_t rmc_var_t;
-    bool     rmc_var_seen;
+    map_val_t rmc_sog;                   /* nœuds (129026) */
+    map_val_t rmc_cog;                   /* deg vrais (129026) */
+    map_val_t rmc_var;                   /* variation, deg signés, Est + (127250) */
 } mapper_t;
 
 /* Initialise (talker NULL → "II"). */

@@ -11,21 +11,12 @@
  */
 
 #include "config.h"
+#include "strutil.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 enum { SEC_NONE = 0, SEC_OUTPUT, SEC_SOURCES, SEC_PRIORITY, SEC_IGNORE, SEC_RATE, SEC_TALKER, SEC_SENTENCE, SEC_OTHER };
-
-/* Copie bornée, toujours terminée NUL. */
-static void cpy(char *dst, size_t sz, const char *src)
-{
-    if (!sz) return;
-    size_t i = 0;
-    for (; src[i] && i + 1 < sz; i++)
-        dst[i] = src[i];
-    dst[i] = '\0';
-}
 
 /* Rogne espaces de début/fin (en place). Retourne le début utile. */
 static char *trim(char *s)
@@ -63,8 +54,8 @@ static bool add_source(config_t *c, int lineno, const char *name, const char *id
     if (c->n_sources >= CFG_MAX_SOURCES)
         return fail(c, lineno, "trop de sources ([sources])");
     cfg_source_t *s = &c->sources[c->n_sources++];
-    cpy(s->name, sizeof s->name, name);
-    cpy(s->ident, sizeof s->ident, ident);
+    str_copy(s->name, sizeof s->name, name);
+    str_copy(s->ident, sizeof s->ident, ident);
     return true;
 }
 
@@ -76,8 +67,13 @@ static bool add_int_list(config_t *c, int lineno, char *val, int *dst, int *n, i
         char *t = trim(tok);
         if (!*t) continue;
         if (*n >= max)
-            return fail(c, lineno, "trop de valeurs ([ignore])");
-        dst[(*n)++] = (int)strtol(t, NULL, 10);
+            return fail(c, lineno, "trop de valeurs dans la liste");
+        /* un texte vaudrait 0, or l'adresse 0 est légale : elle serait ignorée */
+        char *end;
+        long v = strtol(t, &end, 10);
+        if (end == t)
+            return fail(c, lineno, "nombre attendu dans la liste");
+        dst[(*n)++] = (int)v;
     }
     return true;
 }
@@ -90,7 +86,7 @@ static bool add_rate(config_t *c, int lineno, const char *type, const char *val)
     if (ms < 0)
         return fail(c, lineno, "intervalle négatif ([rate])");
     cfg_rate_t *r = &c->rates[c->n_rates++];
-    cpy(r->type, sizeof r->type, type);
+    str_copy(r->type, sizeof r->type, type);
     r->min_interval_ms = ms;
     return true;
 }
@@ -103,7 +99,7 @@ static bool add_talker(config_t *c, int lineno, const char *key, const char *val
     if (pgn <= 0)
         return fail(c, lineno, "PGN invalide ([talker])");
     c->talkers[c->n_talkers].pgn = pgn;
-    cpy(c->talkers[c->n_talkers].talker, sizeof c->talkers[0].talker, val);
+    str_copy(c->talkers[c->n_talkers].talker, sizeof c->talkers[0].talker, val);
     c->n_talkers++;
     return true;
 }
@@ -121,7 +117,7 @@ static bool add_sentence(config_t *c, int lineno, const char *key, char *val)
         if (c->n_sentences >= CFG_MAX_SENTENCES)
             return fail(c, lineno, "trop d'entrées ([sentence])");
         c->sentences[c->n_sentences].pgn = pgn;
-        cpy(c->sentences[c->n_sentences].type, sizeof c->sentences[0].type, t);
+        str_copy(c->sentences[c->n_sentences].type, sizeof c->sentences[0].type, t);
         c->n_sentences++;
     }
     return true;
@@ -138,7 +134,7 @@ static bool add_rule(config_t *c, int lineno, char *key, char *val)
     char *slash = strchr(key, '/');
     if (slash) {
         *slash = '\0';
-        cpy(r->discriminant, sizeof r->discriminant, trim(slash + 1));
+        str_copy(r->discriminant, sizeof r->discriminant, trim(slash + 1));
     }
     char *pk = trim(key);
     r->pgn = (int)strtol(pk, NULL, 10);
@@ -166,7 +162,7 @@ static bool add_rule(config_t *c, int lineno, char *key, char *val)
         if (!*name) continue;
         if (r->n_sources >= CFG_MAX_PRIO)
             return fail(c, lineno, "trop de sources dans une règle");
-        cpy(r->sources[r->n_sources++], CFG_NAME_LEN, name);
+        str_copy(r->sources[r->n_sources++], CFG_NAME_LEN, name);
     }
     if (r->n_sources == 0)
         return fail(c, lineno, "règle sans source");
@@ -175,12 +171,18 @@ static bool add_rule(config_t *c, int lineno, char *key, char *val)
     return true;
 }
 
+/* Longueur utile d'une ligne. Au-delà, le texte est coupé : sans effet dans un
+ * commentaire, refusé ailleurs (la valeur serait tronquée en silence). */
+#define LINE_LEN 512
+
 /* Traite une ligne (modifiable). Retourne false sur erreur fatale. */
 static bool feed(config_t *c, int *section, char *line, int lineno)
 {
     /* couper le commentaire */
-    for (char *p = line; *p; p++)
-        if (*p == ';' || *p == '#') { *p = '\0'; break; }
+    char *p = line + strcspn(line, ";#");
+    if (!*p && p - line == LINE_LEN - 1 && p[-1] != '\n')
+        return fail(c, lineno, "ligne trop longue (510 caractères au plus)");
+    *p = '\0';
 
     char *s = trim(line);
     if (!*s)
@@ -207,7 +209,7 @@ static bool feed(config_t *c, int *section, char *line, int lineno)
     switch (*section) {
         case SEC_OUTPUT:
             if (strcasecmp(key, "talker") == 0)
-                cpy(c->talker, sizeof c->talker, val);
+                str_copy(c->talker, sizeof c->talker, val);
             else if (strcasecmp(key, "no_n2k") == 0)
                 return add_int_list(c, lineno, val, c->no_n2k_pgn,
                                     &c->n_no_n2k, CFG_MAX_IGNORE);
@@ -241,7 +243,7 @@ static bool feed(config_t *c, int *section, char *line, int lineno)
 void config_init(config_t *c)
 {
     memset(c, 0, sizeof *c);
-    cpy(c->talker, sizeof c->talker, "II");
+    str_copy(c->talker, sizeof c->talker, "II");
 }
 
 bool config_load(config_t *c, const char *path)
@@ -252,11 +254,17 @@ bool config_load(config_t *c, const char *path)
         snprintf(c->err, sizeof c->err, "ouverture impossible : %s", path);
         return false;
     }
-    char line[512];
+    char line[LINE_LEN];
     int section = SEC_NONE, lineno = 0;
     bool ok = true;
     while (fgets(line, sizeof line, f)) {
         lineno++;
+        /* Ligne plus longue que le tampon : le reste est jeté, comme dans
+         * config_parse_string. Avant, il passait pour une ligne nouvelle : un
+         * long commentaire, validé par l'interface web, bloquait le daemon. */
+        if (!strchr(line, '\n'))
+            for (int ch; (ch = getc(f)) != EOF && ch != '\n'; )
+                ;
         if (!feed(c, &section, line, lineno)) { ok = false; break; }
     }
     fclose(f);
@@ -267,7 +275,7 @@ bool config_parse_string(config_t *c, const char *text)
 {
     config_init(c);
     int section = SEC_NONE, lineno = 0;
-    char line[512];
+    char line[LINE_LEN];
     const char *p = text;
     while (*p) {
         const char *nl = strchr(p, '\n');
@@ -343,11 +351,6 @@ bool config_ignore_src(const config_t *c, int src)
 bool config_ignore_pgn(const config_t *c, int pgn)
 {
     return in_list(c->ignore_pgn, c->n_ignore_pgn, pgn);
-}
-
-bool config_emit_n2k(const config_t *c, int pgn)
-{
-    return !in_list(c->no_n2k_pgn, c->n_no_n2k, pgn);
 }
 
 bool config_emit_0183(const config_t *c, int pgn)

@@ -38,13 +38,24 @@ static bool has_word(const char *s, const char *w)
     return s && strcasestr(s, w) != NULL;
 }
 
-/* Lecture entière tolérante : `dflt` si le champ est absent. Un cast direct de
- * NaN vers int est un comportement INDÉFINI (selon l'optimisation : 0 ou
- * INT_MIN, qui sortait tel quel dans la phrase). */
-static int geti(const jsonl_msg_t *m, const char *k, int dflt)
+/* Réel → entier, `dflt` si NaN ou hors plage : le cast direct est alors un
+ * comportement INDÉFINI (selon l'optimisation : 0 ou INT_MIN, qui sortait tel
+ * quel dans la phrase). */
+static int to_int(double v, int dflt)
 {
-    double v;
-    return jsonl_get_num(m, k, &v) ? (int)v : dflt;
+    return v > -1e9 && v < 1e9 ? (int)v : dflt;
+}
+
+/* Valeur mémorisée d'un PGN à l'autre : posée avec sa date, relue tant qu'elle
+ * a moins de `max_ms` (NaN sinon). */
+static void val_set(map_val_t *x, double v, uint64_t now)
+{
+    *x = (map_val_t){ v, now, true };
+}
+
+static double val_get(const map_val_t *x, uint64_t now, unsigned max_ms)
+{
+    return x->seen && now - x->t <= max_ms ? x->v : NAN;
 }
 
 /* Qualité de fix GGA depuis le champ "Method" du PGN 129029 (table GNS_METHOD
@@ -92,91 +103,33 @@ void mapper_init(mapper_t *mp, const char *talker)
     mp->timeout_ms = ARB_DEFAULT_TIMEOUT_MS;
 }
 
-/* PGN 128267 : profondeur retenue = min des sources vivantes. */
-static const char *map_depth_min(mapper_t *mp, const jsonl_msg_t *m,
-                                 const arb_decision_t *d, uint64_t now, nmea_t *s)
+/* Modes min (128267, profondeur : sécurité haut-fond) et max (128275, loch : un
+ * DST810 sorti de l'eau cesse de compter et sous-estime). L'arbitre accepte
+ * alors TOUTES les sources vivantes ; une seule doit émettre, sinon la même
+ * phrase sortirait une fois par capteur. Mémorise `v` pour la source courante
+ * dans `tab` et dit si c'est elle qui porte la valeur retenue (égalité : la 1re
+ * de la règle). En mode priority, l'arbitre a déjà choisi : toujours vrai. */
+static bool holds_extreme(const mapper_t *mp, map_val_t *tab, double v,
+                          const arb_decision_t *d, uint64_t now)
 {
-    double depth  = getf(m, "Depth");
-    double offset = getf(m, "Offset");
-
-    /* slot de la source courante dans la règle */
-    int slot = -1;
-    if (d->rule && d->source_name)
-        for (int i = 0; i < d->rule->n_sources; i++)
-            if (strcmp(d->rule->sources[i], d->source_name) == 0) { slot = i; break; }
-    if (slot < 0 || isnan(depth))
-        return NULL;
-
-    mp->depth[slot]      = depth;
-    mp->depth_t[slot]    = now;
-    mp->depth_seen[slot] = true;
-
-    /* minimum sur les sources vues récemment */
-    double best = NAN;
-    int    best_slot = -1;
-    int    n = d->rule ? d->rule->n_sources : 0;
-    for (int i = 0; i < n; i++) {
-        if (!mp->depth_seen[i])
-            continue;
-        if ((now - mp->depth_t[i]) > mp->timeout_ms)
-            continue;
-        if (isnan(best) || mp->depth[i] < best) {
-            best = mp->depth[i];
-            best_slot = i;
+    if (isnan(v))
+        return false;
+    if (d->mode != CFG_PICK_MIN && d->mode != CFG_PICK_MAX)
+        return true;
+    int slot = -1, best = -1;
+    double bv = NAN;
+    for (int i = 0; d->rule && d->source_name && i < d->rule->n_sources; i++) {
+        if (slot < 0 && strcmp(d->rule->sources[i], d->source_name) == 0) {
+            slot = i;
+            val_set(&tab[i], v, now);
+        }
+        double x = val_get(&tab[i], now, mp->timeout_ms);
+        if (!isnan(x) && (best < 0 || (d->mode == CFG_PICK_MIN ? x < bv : x > bv))) {
+            bv = x;
+            best = i;
         }
     }
-    /* Le mode min accepte TOUTES les sources vivantes : sans ce garde-fou,
-     * chacune émettait la même DPT (phrases identiques en double). Seule la
-     * source qui porte le minimum émet ; en cas d'égalité, la 1re de la règle. */
-    if (best_slot != slot)
-        return NULL;
-    return nmea_dpt(s, mp->talker, best, offset);
-}
-
-/* PGN 128275 : loch retenu = max des sources vivantes. Un DST810 sorti de
- * l'eau cesse de compter (sous-estime) → on garde le capteur le plus avancé.
- * Log et Trip Log proviennent du MÊME capteur (le max sur le Log) pour rester
- * cohérents. */
-static const char *map_log_max(mapper_t *mp, const jsonl_msg_t *m,
-                               const arb_decision_t *d, uint64_t now, nmea_t *s)
-{
-    double total = getf(m, "Log");
-    double trip  = getf(m, "Trip Log");
-
-    int slot = -1;
-    if (d->rule && d->source_name)
-        for (int i = 0; i < d->rule->n_sources; i++)
-            if (strcmp(d->rule->sources[i], d->source_name) == 0) { slot = i; break; }
-    if (slot < 0 || isnan(total))
-        return NULL;
-
-    mp->log_total[slot] = total;
-    mp->log_trip[slot]  = trip;
-    mp->log_t[slot]     = now;
-    mp->log_seen[slot]  = true;
-
-    /* capteur au Log maximal parmi les sources vues récemment */
-    double best_total = NAN, best_trip = NAN;
-    int    best_slot = -1;
-    int    n = d->rule ? d->rule->n_sources : 0;
-    for (int i = 0; i < n; i++) {
-        if (!mp->log_seen[i])
-            continue;
-        if ((now - mp->log_t[i]) > mp->timeout_ms)
-            continue;
-        if (isnan(best_total) || mp->log_total[i] > best_total) {
-            best_total = mp->log_total[i];
-            best_trip  = mp->log_trip[i];
-            best_slot  = i;
-        }
-    }
-    /* Comme pour la profondeur : seule la source retenue émet, sinon la même
-     * VLW sortait une fois par capteur vivant. */
-    if (best_slot != slot)
-        return NULL;
-    return nmea_vlw(s, mp->talker,
-                    isnan(best_total) ? NAN : best_total * M_TO_NM,
-                    isnan(best_trip)  ? NAN : best_trip  * M_TO_NM);
+    return slot >= 0 && best == slot;
 }
 
 /* MDA : la pression (130314) et la température d'air (130316/Outside) sont
@@ -192,16 +145,10 @@ static const char *map_log_max(mapper_t *mp, const jsonl_msg_t *m,
 static const char *map_mda(mapper_t *mp, uint64_t now, nmea_t *s,
                            double press_bar, double air_c, bool is_press)
 {
-    if (!isnan(press_bar)) {
-        mp->mda_press = press_bar; mp->mda_press_t = now; mp->mda_press_seen = true;
-    }
-    if (!isnan(air_c)) {
-        mp->mda_air = air_c; mp->mda_air_t = now; mp->mda_air_seen = true;
-    }
-    double p = (mp->mda_press_seen && now - mp->mda_press_t <= MAP_MDA_FRESH_MS)
-             ? mp->mda_press : NAN;
-    double t = (mp->mda_air_seen && now - mp->mda_air_t <= MAP_MDA_FRESH_MS)
-             ? mp->mda_air : NAN;
+    if (!isnan(press_bar)) val_set(&mp->mda_press, press_bar, now);
+    if (!isnan(air_c))     val_set(&mp->mda_air, air_c, now);
+    double p = val_get(&mp->mda_press, now, MAP_MDA_FRESH_MS);
+    double t = val_get(&mp->mda_air, now, MAP_MDA_FRESH_MS);
     if (isnan(p) && isnan(t))
         return NULL;
     if (!is_press && !isnan(p))
@@ -236,7 +183,7 @@ static double sixdof_yaw_counts(const jsonl_msg_t *m)
         return NAN;
     if (!jsonl_get_num(m, "H", &h))
         return g;                       /* canboat récent : G est déjà 32 bits */
-    return (double)((long)g & 0xFFFF) + h * 65536.0;
+    return (double)(to_int(g, 0) & 0xFFFF) + h * 65536.0;
 }
 
 /* Les trois vitesses en °/s, ou NaN. `yaw` sert aussi à la ROT (deg/min). */
@@ -271,10 +218,8 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
         double cog_m = has_word(ref, "Magnetic") ? cog : NAN;
         /* La RMC réclame SOG et COG vrai, que le 129029 ne porte pas. */
         if (!isnan(kn) || !isnan(cog_t)) {
-            mp->rmc_sog_kn   = kn;
-            mp->rmc_cog_true = cog_t;
-            mp->rmc_sog_t    = now_ms;
-            mp->rmc_sog_seen = true;
+            val_set(&mp->rmc_sog, kn, now_ms);
+            val_set(&mp->rmc_cog, cog_t, now_ms);
         }
         emit(out, nmea_vtg(SLOT, tk, cog_t, cog_m, kn));
         break;
@@ -295,7 +240,7 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
             break;
         emit(out, nmea_gga(SLOT, tk, h, mi, se,
                            getf(m, "Latitude"), getf(m, "Longitude"),
-                           quality, geti(m, "Number of SVs", 0),
+                           quality, to_int(getf(m, "Number of SVs"), 0),
                            getf(m, "HDOP"), getf(m, "Altitude"),
                            getf(m, "Geoidal Separation")));
         /* RMC : la phrase la plus consommée. Le 129029 porte date, heure et
@@ -305,16 +250,12 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
             int y, mo, dd;
             if (!parse_date(gets(m, "Date"), &y, &mo, &dd))
                 y = mo = dd = 0;
-            bool fresh_sog = mp->rmc_sog_seen &&
-                             now_ms - mp->rmc_sog_t <= MAP_RMC_FRESH_MS;
-            bool fresh_var = mp->rmc_var_seen &&
-                             now_ms - mp->rmc_var_t <= MAP_RMC_FRESH_MS;
             emit(out, nmea_rmc(SLOT, tk, h, mi, se, quality != 0,
                                getf(m, "Latitude"), getf(m, "Longitude"),
-                               fresh_sog ? mp->rmc_sog_kn : NAN,
-                               fresh_sog ? mp->rmc_cog_true : NAN,
+                               val_get(&mp->rmc_sog, now_ms, MAP_RMC_FRESH_MS),
+                               val_get(&mp->rmc_cog, now_ms, MAP_RMC_FRESH_MS),
                                dd, mo, y,
-                               fresh_var ? mp->rmc_variation : NAN));
+                               val_get(&mp->rmc_var, now_ms, MAP_RMC_FRESH_MS)));
         }
         break;
     }
@@ -339,7 +280,7 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
         /* Le compte annoncé doit correspondre aux satellites RÉELLEMENT émis :
          * si la liste a été tronquée (JSONL_MAX_LIST), annoncer le chiffre du
          * PGN laisserait le consommateur attendre des satellites absents. */
-        int in_view = geti(m, "Sats in View", n);
+        int in_view = to_int(getf(m, "Sats in View"), n);
         if (in_view <= 0 || in_view > n)
             in_view = n;
         int total = (n + 3) / 4;          /* nb de phrases GSV (4 sats/phrase) */
@@ -350,7 +291,7 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
             int k = 0;
             for (; k < 4 && idx < n; k++, idx++) {
                 double v;
-                prn[k] = jsonl_list_get_num(m, idx, "PRN", &v) ? (int)v : 0;
+                prn[k] = jsonl_list_get_num(m, idx, "PRN", &v) ? to_int(v, 0) : 0;
                 el[k]  = jsonl_list_get_num(m, idx, "Elevation", &v) ? v : NAN;
                 az[k]  = jsonl_list_get_num(m, idx, "Azimuth",   &v) ? v : NAN;
                 sn[k]  = jsonl_list_get_num(m, idx, "SNR",       &v) ? v : NAN;
@@ -364,11 +305,8 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
         double head = getf(m, "Heading");
         const char *ref = gets(m, "Reference");
         double var = getf(m, "Variation");
-        if (!isnan(var)) {                 /* la RMC porte la variation */
-            mp->rmc_variation = var;
-            mp->rmc_var_t     = now_ms;
-            mp->rmc_var_seen  = true;
-        }
+        if (!isnan(var))                   /* la RMC porte la variation */
+            val_set(&mp->rmc_var, var, now_ms);
         if (has_word(ref, "True")) {
             emit(out, nmea_hdt(SLOT, tk, head));
         } else { /* Magnetic (défaut) */
@@ -446,9 +384,12 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
         break;
     }
 
-    case 128275:  /* Distance Log → VLW (max des DST : le plus avancé) */
-        emit(out, map_log_max(mp, m, d, now_ms, SLOT));
+    case 128275: { /* Distance Log → VLW (max des DST : le plus avancé) */
+        double total = getf(m, "Log"), trip = getf(m, "Trip Log");
+        if (holds_extreme(mp, mp->log, total, d, now_ms))
+            emit(out, nmea_vlw(SLOT, tk, total * M_TO_NM, trip * M_TO_NM));
         break;
+    }
 
     case 130312:   /* Temperature (DÉPRÉCIÉ) — air (SCX/Outside) → MDA */
     case 130316: { /* Temperature Extended Range — eau (DST/Sea) → MTW */
@@ -466,9 +407,12 @@ int mapper_map(mapper_t *mp, const jsonl_msg_t *m, const arb_decision_t *d,
         emit(out, map_mda(mp, now_ms, SLOT, getf(m, "Pressure"), NMEA_NA, true));
         break;
 
-    case 128267:  /* Water Depth → DPT (minimum des DST) */
-        emit(out, map_depth_min(mp, m, d, now_ms, SLOT));
+    case 128267: { /* Water Depth → DPT (minimum des DST) */
+        double depth = getf(m, "Depth");
+        if (holds_extreme(mp, mp->depth, depth, d, now_ms))
+            emit(out, nmea_dpt(SLOT, tk, depth, getf(m, "Offset")));
         break;
+    }
 
     default:
         break;

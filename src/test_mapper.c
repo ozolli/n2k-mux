@@ -195,6 +195,22 @@ int main(void)
     o = run("{\"src\":12,\"pgn\":128275,\"fields\":{\"Log\":18520,\"Trip Log\":1852}}", 3000);
     chk("VLW (max BB/TB)", &o, 0, "$IIVLW,10.0,N,1.0,N,");
 
+    /* Mode priority sur la profondeur : la source retenue émet toujours, même
+     * si l'autre, vue juste avant, était moins profonde. */
+    config_t cp;
+    config_parse_string(&cp, "[sources]\nBB = SER_DSTBB\nTB = SER_DSTTB\n[priority]\n128267 = BB, TB\n");
+    arb_decision_t dp = { .result = ARB_ACCEPT, .rule = &cp.rules[0], .mode = CFG_PICK_PRIORITY, .source_name = "TB" };
+    jsonl_msg_t mm;
+    map_out_t op;
+    mapper_init(&mp, "II");
+    jsonl_parse("{\"src\":13,\"pgn\":128267,\"fields\":{\"Depth\":2.0}}", &mm);
+    mapper_map(&mp, &mm, &dp, 1000, &op);
+    chk("DPT priority (TB)", &op, 0, "$IIDPT,2.0,");
+    dp.source_name = "BB";
+    jsonl_parse("{\"src\":12,\"pgn\":128267,\"fields\":{\"Depth\":3.0}}", &mm);
+    mapper_map(&mp, &mm, &dp, 1100, &op);
+    chk("DPT priority (BB, plus profond)", &op, 0, "$IIDPT,3.0,");
+
     fprintf(stderr, "\n--- Récapitulatif ---\néchecs : %d\n", failures);
     return failures ? 1 : 0;
 }

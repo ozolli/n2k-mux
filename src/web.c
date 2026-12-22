@@ -30,8 +30,10 @@
 #include "polar.h"
 #include "sha256.h"
 #include "atomicfile.h"
+#include "strutil.h"
 
 #include <dirent.h>
+#include <math.h>
 #include <poll.h>
 #include <time.h>
 
@@ -52,7 +54,11 @@
 #define REQ_MAX   65536   /* requête (en-têtes + corps INI) */
 #define WEB_MAX_PENDING 32 /* connexions acceptées en attente de leur requête */
 #define WEB_IDLE_MS  10000 /* connexion muette fermée au-delà */
-#define FILE_MAX  65536   /* fichier servi / INI lu */
+#define WEB_PART_MS   2000 /* requête commencée : durée admise pour la finir */
+#define WEB_BODY_MS   5000 /* corps d'un gros POST (client déjà admis) */
+#define AUTH_MAX_FAILS   5 /* mots de passe faux admis de suite, par adresse */
+#define AUTH_LOCK_MS 30000 /* refus ensuite */
+#define FILE_MAX  98304   /* > sources.json au pire (64 appareils) ; fichier servi / INI lu */
 
 static const char *g_cfg_path    = NULL;
 static const char *g_sources_path = "/run/n2k-mux/sources.json";
@@ -169,20 +175,6 @@ static void backup_file(const char *path)
 }
 
 
-/* Échappe une chaîne pour l'insérer dans une chaîne JSON. */
-static void json_escape(const char *in, char *out, size_t cap)
-{
-    size_t o = 0;
-    for (size_t i = 0; in[i] && o + 2 < cap; i++) {
-        unsigned char c = (unsigned char)in[i];
-        if (c == '"' || c == '\\') { out[o++] = '\\'; out[o++] = (char)c; }
-        else if (c == '\n') { out[o++] = '\\'; out[o++] = 'n'; }
-        else if (c < 0x20) { continue; }
-        else out[o++] = (char)c;
-    }
-    out[o] = '\0';
-}
-
 /* --- HTTP --- */
 static void send_resp(int fd, int code, const char *status, const char *ctype,
                       const char *body, size_t len)
@@ -269,6 +261,80 @@ static int ct_eq(const char *a, const char *b)
     return d == 0;
 }
 
+static long long now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* recv() jusqu'à l'échéance ABSOLUE `end` (passée : seulement ce qui est déjà
+ * arrivé). Un délai par lecture ne suffisait pas : un client envoyant un octet
+ * de temps en temps le relançait sans fin, et le serveur, séquentiel, ne servait
+ * plus personne. */
+static ssize_t recv_until(int fd, char *buf, size_t sz, long long end)
+{
+    long long left = end - now_ms();
+    struct pollfd p = { .fd = fd, .events = POLLIN, .revents = 0 };
+    if (poll(&p, 1, left > 0 ? (int)left : 0) <= 0)
+        return -1;
+    return recv(fd, buf, sz, 0);
+}
+
+/* Anti-force-brute, commun au formulaire et à HTTP Basic : après AUTH_MAX_FAILS
+ * échecs de suite, l'adresse est refusée AUTH_LOCK_MS. Tenu PAR ADRESSE : un
+ * appareil du réseau ne peut pas verrouiller les autres. Table pleine : la plus
+ * ancienne entrée cède la place. */
+typedef struct { in_addr_t ip; int fails; long long t; } authfail_t;
+static authfail_t g_fail[16];
+
+static in_addr_t peer_ip(int fd)
+{
+    struct sockaddr_in p; socklen_t l = sizeof p;
+    if (getpeername(fd, (struct sockaddr *)&p, &l) != 0 || p.sin_family != AF_INET)
+        return 0;
+    return p.sin_addr.s_addr;
+}
+
+static authfail_t *auth_entry(in_addr_t ip)
+{
+    for (size_t i = 0; i < sizeof g_fail / sizeof *g_fail; i++)
+        if (g_fail[i].fails && g_fail[i].ip == ip)
+            return &g_fail[i];
+    return NULL;
+}
+
+static int auth_locked(in_addr_t ip)
+{
+    authfail_t *e = auth_entry(ip);
+    if (!e || e->fails < AUTH_MAX_FAILS)
+        return 0;
+    if (now_ms() - e->t < AUTH_LOCK_MS)
+        return 1;
+    e->fails = 0;
+    return 0;
+}
+
+static void auth_result(in_addr_t ip, int good)
+{
+    authfail_t *e = auth_entry(ip);
+    if (good) {
+        if (e) e->fails = 0;
+        return;
+    }
+    if (!e) {
+        e = &g_fail[0];
+        for (size_t i = 0; i < sizeof g_fail / sizeof *g_fail; i++) {
+            if (!g_fail[i].fails) { e = &g_fail[i]; break; }
+            if (g_fail[i].t < e->t) e = &g_fail[i];
+        }
+        e->ip = ip;
+        e->fails = 0;
+    }
+    e->fails++;
+    e->t = now_ms();
+}
+
 /* 401 SANS en-tête WWW-Authenticate : c'est lui qui fait ouvrir le popup
  * d'identification du navigateur. La page renvoie alors vers la connexion. */
 static void send_401(int fd)
@@ -277,7 +343,7 @@ static void send_401(int fd)
 }
 
 /* Requête authentifiée ? (Authorization: Basic <base64> == g_auth_b64). */
-static int authed(const char *req)
+static int authed(int fd, const char *req)
 {
     if (!g_auth) return 1;                 /* auth désactivée */
     /* Cookie de session posé par la page de connexion (dans l'en-tête Cookie). */
@@ -300,7 +366,8 @@ static int authed(const char *req)
             t = strchr(t, ';');
         }
     }
-    /* Sinon HTTP Basic : curl -u et les scripts. */
+    /* Sinon HTTP Basic : curl -u et les scripts. Même limite d'essais que le
+     * formulaire, sans quoi elle se contournait par ici. */
     const char *h = strcasestr(req, "Authorization:");
     if (!h) return 0;
     const char *b = strcasestr(h, "Basic ");
@@ -311,7 +378,11 @@ static int authed(const char *req)
         tok[i] = b[i]; i++;
     }
     tok[i] = '\0';
-    return ct_eq(tok, g_auth_b64);
+    in_addr_t ip = peer_ip(fd);
+    if (auth_locked(ip)) return 0;
+    int good = ct_eq(tok, g_auth_b64);
+    auth_result(ip, good);
+    return good;
 }
 
 /* Nom d'hôte de la requête local ? Adresse IP, localhost, nom sans point
@@ -350,10 +421,9 @@ static int host_local(const char *req)
 static int trusted(int fd, const char *req)
 {
     if (g_ntrust == 0) return 0;
-    struct sockaddr_in p; socklen_t l = sizeof p;
-    if (getpeername(fd, (struct sockaddr *)&p, &l) != 0 || p.sin_family != AF_INET) return 0;
-    for (int i = 0; i < g_ntrust; i++)
-        if (p.sin_addr.s_addr == g_trust[i].s_addr) return host_local(req);
+    in_addr_t ip = peer_ip(fd);
+    for (int i = 0; ip && i < g_ntrust; i++)
+        if (ip == g_trust[i].s_addr) return host_local(req);
     return 0;
 }
 
@@ -453,7 +523,7 @@ static int sim_get(const char *text, const char *key, double *out)
     if (!sim_get_str(text, key, val, sizeof val) || strncasecmp(val, "auto", 4) == 0)
         return 0;
     double v = strtod(val, &end);
-    if (end == val)
+    if (end == val || !isfinite(v))        /* « nan » et « inf » se lisent aussi */
         return 0;
     *out = v;
     return 1;
@@ -469,22 +539,23 @@ static int sim_get_auto_center(const char *text, const char *key, double *out)
         return 0;
     char *end = NULL;
     double v = strtod(val + 4, &end);
-    if (!end || end == val + 4)
+    if (!end || end == val + 4 || !isfinite(v))
         return 0;
     *out = v;
     return 1;
 }
 
-/* Bornes d'un réglage : un cap tourne sur 0-360, une vitesse reste positive. */
+static double clampd(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+/* Bornes d'un réglage : un cap tourne sur 0-360, une vitesse va de 0 à 100 nds.
+ * fmod et non une boucle de soustractions, sans fin sur une valeur énorme. */
 static double sim_bound(const char *key, double v)
 {
     if (strcmp(key, "hdg") == 0 || strcmp(key, "set") == 0 || strcmp(key, "twd") == 0) {
-        while (v < 0)    v += 360;
-        while (v >= 360) v -= 360;
-    } else if (v < 0) {
-        v = 0;
+        v = fmod(v, 360);
+        return v < 0 ? v + 360 : v;
     }
-    return v;
+    return clampd(v, 0, 100);
 }
 
 
@@ -505,8 +576,6 @@ static simopt_t sim_opts(const char *t)
     if (sim_get(t, "wind_period", &v)) o.wp = v;
     return o;
 }
-
-static double clampd(double v, double lo, double hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 /* Nom de fichier seul (après le dernier '/'). */
 static const char *base_name(const char *path)
@@ -552,7 +621,7 @@ static void serve_polars(int fd)
     static char out[65536];
     OUT(o, out);
     char edir[1024];
-    json_escape(g_polar_dir, edir, sizeof edir);
+    json_escape(edir, sizeof edir, g_polar_dir);
     ap(&o, "{\"dir\":\"%s\",\"found\":%s,\"polars\":[", edir, TF(d));
     static polar_t p;
     for (int i = 0; i < n && o.cap - o.n > 1024; i++) {   /* sinon : liste tronquée */
@@ -561,8 +630,8 @@ static void serve_polars(int fd)
         int ok = (pl > 0 && (size_t)pl < sizeof path) && polar_load(&p, path);
         if (!ok && pl >= (int)sizeof path)
             snprintf(p.err, sizeof p.err, "chemin trop long");
-        json_escape(names[i], ename, sizeof ename);
-        json_escape(p.err, eerr, sizeof eerr);
+        json_escape(ename, sizeof ename, names[i]);
+        json_escape(eerr, sizeof eerr, p.err);
         if (ok)
             ap(&o, "%s{\"name\":\"%s\",\"ok\":true,\"tws_max\":%.0f,\"max_speed\":%.2f}",
                i ? "," : "", ename, p.tws[p.n_tws - 1], p.max_speed);
@@ -613,7 +682,7 @@ static void serve_sim(int fd)
     simopt_t so = sim_opts(buf);
     char ppath[600] = "", pname[520];
     sim_get_str(buf, "polar", ppath, sizeof ppath);
-    json_escape(base_name(ppath), pname, sizeof pname);
+    json_escape(pname, sizeof pname, base_name(ppath));
     ap(&o, ",\"wind_random\":%s,\"tws_var\":%.1f,\"twd_var\":%.1f,\"wind_period\":%.1f,"
        "\"stw_polar\":%s,\"polar\":\"%s\",\"mob\":%d,\"state\":{",
        TF(so.wr), so.tv, so.dv, so.wp, TF(so.sp), pname, so.mob);
@@ -678,12 +747,20 @@ static void handle_sim_post(int fd, const char *body)
     if (pname[0] && strcmp(pname, "auto") != 0 &&
         !polar_name_valid(pname, ppath, sizeof ppath)) {
         char e[300];
-        json_escape(pname, e, sizeof e);
+        json_escape(e, sizeof e, pname);
         send_jsonf(fd, "{\"ok\":false,\"err\":\"polaire refusée : %s\"}", e);
         return;
     }
     ap(&o, "stw_polar = %d\n%s%s%s", so.sp && ppath[0],
        ppath[0] ? "polar = " : "", ppath, ppath[0] ? "\n" : "");
+    /* Graine de l'aléa : absente de l'interface, posée à la main dans le
+     * fichier. Reprise de l'ancien, sinon chaque réglage l'effaçait. */
+    static char old[4096];
+    char seed[32];
+    if (sim_get_str(body, "seed", seed, sizeof seed) ||
+        (read_file(g_sim_path, old, sizeof old, NULL) == 0 &&
+         sim_get_str(old, "seed", seed, sizeof seed)))
+        ap(&o, "seed = %lu\n", strtoul(seed, NULL, 10));
     if (!o.ok) {
         send_text(fd, 500, "Error", "application/json", "{}");
         return;
@@ -715,34 +792,40 @@ static void ap_ints(out_t *o, const char *pre, const int *v, int n)
 static void serve_rules(int fd)
 {
     config_t c;
-    if (!config_load(&c, g_cfg_path)) {
-        send_text(fd, 200, "OK", "application/json", "{}");
+    static char buf[32768];
+    OUT(o, buf);
+    config_init(&c);
+    if (g_cfg_path && !config_load(&c, g_cfg_path) && access(g_cfg_path, F_OK) == 0) {
+        /* Fichier présent mais refusé : une ERREUR, pas des règles vides, que
+         * la page enregistrerait à la place de la config. Fichier absent :
+         * config vide, qu'elle peut créer. */
+        char msg[sizeof c.err * 2];
+        json_escape(msg, sizeof msg, c.err);
+        ap(&o, "{\"ok\":false,\"line\":%d,\"err\":\"%s\"}", c.err_line, msg);
+        send_text(fd, 500, "Error", "application/json", buf);
         return;
     }
-    static char buf[16384];
     char e[CFG_IDENT_LEN * 2];
-    OUT(o, buf);
-
-    json_escape(c.talker, e, sizeof e);
+    json_escape(e, sizeof e, c.talker);
     ap(&o, "{\"talker\":\"%s\",\"sources\":[", e);
     for (int i = 0; i < c.n_sources; i++) {
-        json_escape(c.sources[i].name, e, sizeof e);  ap(&o, "%s{\"name\":\"%s\",", i ? "," : "", e);
-        json_escape(c.sources[i].ident, e, sizeof e); ap(&o, "\"ident\":\"%s\"}", e);
+        json_escape(e, sizeof e, c.sources[i].name);  ap(&o, "%s{\"name\":\"%s\",", i ? "," : "", e);
+        json_escape(e, sizeof e, c.sources[i].ident); ap(&o, "\"ident\":\"%s\"}", e);
     }
     ap(&o, "],\"rules\":[");
     for (int i = 0; i < c.n_rules; i++) {
         const cfg_rule_t *r = &c.rules[i];
-        json_escape(r->discriminant, e, sizeof e);
+        json_escape(e, sizeof e, r->discriminant);
         ap(&o, "%s{\"pgn\":%d,\"disc\":\"%s\",\"mode\":\"%s\",\"sources\":[",
             i ? "," : "", r->pgn, e, mode_str(r->mode));
         for (int j = 0; j < r->n_sources; j++) {
-            json_escape(r->sources[j], e, sizeof e); ap(&o, "%s\"%s\"", j ? "," : "", e);
+            json_escape(e, sizeof e, r->sources[j]); ap(&o, "%s\"%s\"", j ? "," : "", e);
         }
         ap(&o, "]}");
     }
     ap(&o, "],\"rates\":[");
     for (int i = 0; i < c.n_rates; i++) {
-        json_escape(c.rates[i].type, e, sizeof e);
+        json_escape(e, sizeof e, c.rates[i].type);
         ap(&o, "%s{\"type\":\"%s\",\"ms\":%d}", i ? "," : "", e, c.rates[i].min_interval_ms);
     }
     ap_ints(&o, "],\"ignore\":{\"src\":[", c.ignore_src, c.n_ignore_src);
@@ -751,7 +834,7 @@ static void serve_rules(int fd)
     ap_ints(&o, "],\"no_0183\":[", c.no_0183_pgn, c.n_no_0183);
     ap(&o, "],\"talkers\":[");
     for (int i = 0; i < c.n_talkers; i++) {
-        json_escape(c.talkers[i].talker, e, sizeof e);
+        json_escape(e, sizeof e, c.talkers[i].talker);
         ap(&o, "%s{\"pgn\":%d,\"tk\":\"%s\"}", i ? "," : "", c.talkers[i].pgn, e);
     }
     /* Listes blanches de phrases [sentence], regroupées par PGN. */
@@ -768,7 +851,7 @@ static void serve_rules(int fd)
             int nt = 0;
             for (int j = 0; j < c.n_sentences; j++) {
                 if (c.sentences[j].pgn != pgn) continue;
-                json_escape(c.sentences[j].type, e, sizeof e);
+                json_escape(e, sizeof e, c.sentences[j].type);
                 ap(&o, "%s\"%s\"", nt ? "," : "", e);
                 nt++;
             }
@@ -787,7 +870,7 @@ static void handle_config_post(int fd, char *body, int write_it)
     bool ok = config_parse_string(&cfg, body);
 
     char esc[256];
-    json_escape(ok ? "" : cfg.err, esc, sizeof esc);
+    json_escape(esc, sizeof esc, ok ? "" : cfg.err);
 
     int reloaded = 0;
     if (ok && write_it) {
@@ -866,29 +949,27 @@ static void form_get(const char *body, const char *key, char *out, size_t sz)
     }
 }
 
-/* POST /login (formulaire user/pass). Anti-force-brute NON bloquant : après 5
- * échecs, refus pendant 30 s. Un sleep gèlerait la boucle poll() et l'interface
- * pour tout le monde. */
+/* POST /login (formulaire user/pass). Anti-force-brute NON bloquant (cf.
+ * auth_locked) : un sleep gèlerait la boucle poll() et l'interface pour tout le
+ * monde. */
 static void handle_login(int fd, const char *body)
 {
-    static int fails = 0;
-    static time_t lock_until = 0;
-    time_t now = time(NULL);
-    if (now < lock_until) { send_redirect(fd, "/?e=2", NULL); return; }
+    in_addr_t ip = peer_ip(fd);
+    if (auth_locked(ip)) { send_redirect(fd, "/?e=2", NULL); return; }
 
     char u[128], p[AUTH_RAW_MAX + 1], cred[AUTH_RAW_MAX + 130];
     form_get(body, "user", u, sizeof u);
     form_get(body, "pass", p, sizeof p);
     snprintf(cred, sizeof cred, "%s:%s", u, p);
 
-    if (g_auth && g_token[0] && ct_eq(cred, g_auth)) {
-        fails = 0;
+    int good = g_auth && g_token[0] && ct_eq(cred, g_auth);
+    auth_result(ip, good);
+    if (good) {
         char ck[200];
         snprintf(ck, sizeof ck, "n2k_auth=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Strict",
                  g_token, SESSION_MAX_AGE);
         send_redirect(fd, "/", ck);
     } else {
-        if (++fails >= 5) { lock_until = now + 30; fails = 0; }
         send_redirect(fd, "/?e=1", NULL);
     }
 }
@@ -927,14 +1008,17 @@ static int init_session_token(void)
     return 1;
 }
 
-static void handle_client(int fd)
+/* Sert une requête. `late` : le client a épuisé son temps (cf. main), on répond
+ * avec ce qui est arrivé, sans plus attendre. */
+static void handle_client(int fd, int late)
 {
     static char req[REQ_MAX];
     size_t n = 0;
     ssize_t r;
-    /* Lit les en-têtes (jusqu'à \r\n\r\n). */
+    long long end = now_ms();
+    /* Lit les en-têtes (jusqu'à \r\n\r\n), déjà arrivés (cf. req_ready). */
     while (n < sizeof req - 1) {
-        r = recv(fd, req + n, sizeof req - 1 - n, 0);
+        r = recv_until(fd, req + n, sizeof req - 1 - n, end);
         if (r <= 0) break;
         n += (size_t)r;
         req[n] = '\0';
@@ -960,7 +1044,7 @@ static void handle_client(int fd)
         send_resp(fd, 200, "OK", "image/x-icon", (const char *)FAVICON, sizeof FAVICON);
         return;
     }
-    if (!is_login && !authed(req) && !trusted(fd, req)) {
+    if (!is_login && !authed(fd, req) && !trusted(fd, req)) {
         if (strcmp(method, "GET") == 0 && is_page)
             send_resp(fd, 200, "OK", "text/html; charset=utf-8", LOGIN, sizeof LOGIN - 1);
         else
@@ -997,13 +1081,14 @@ static void handle_client(int fd)
         }
         size_t want = (size_t)strtoul(cl + 17, NULL, 10);
         size_t room = sizeof req - 1 - (size_t)(body - req);
-        if (want > room) {
+        if (want > (is_login ? 1024 : room)) {
             send_text(fd, 413, "Payload Too Large", "text/plain", "413\n");
             return;
         }
         size_t have = n - (size_t)(body - req);
+        end = now_ms() + (late ? 0 : WEB_BODY_MS);
         while (have < want) {
-            r = recv(fd, req + n, sizeof req - 1 - n, 0);
+            r = recv_until(fd, req + n, sizeof req - 1 - n, end);
             if (r <= 0) break;
             n += (size_t)r; have += (size_t)r;
         }
@@ -1055,6 +1140,26 @@ static void handle_client(int fd)
     } else {
         send_text(fd, 400, "Bad Request", "text/plain", "400\n");
     }
+}
+
+/* Requête entièrement arrivée (en-têtes et corps annoncé) ? Lecture sans
+ * consommer (MSG_PEEK). Une requête partielle attend dans la table de main() au
+ * lieu d'occuper le serveur ; au-delà de PEEK_MAX, on la traite sans attendre,
+ * handle_client borne la suite. Fermeture ou erreur : prête, donc refermée. */
+#define PEEK_MAX 16384
+static int req_ready(int fd)
+{
+    static char b[PEEK_MAX + 1];
+    ssize_t r = recv(fd, b, PEEK_MAX, MSG_PEEK | MSG_DONTWAIT);
+    if (r <= 0)
+        return r == 0 || (errno != EAGAIN && errno != EINTR);
+    if (r == PEEK_MAX)
+        return 1;
+    b[r] = '\0';
+    const char *h = strstr(b, "\r\n\r\n");
+    const char *cl = h ? strcasestr(b, "\r\nContent-Length:") : NULL;
+    return h && (!cl || cl > h ||
+                 strtoul(cl + 17, NULL, 10) <= (unsigned long)(b + r - (h + 4)));
 }
 
 int main(int argc, char **argv)
@@ -1192,31 +1297,40 @@ int main(int argc, char **argv)
      * — ce que font les navigateurs par anticipation — gelait toutes les autres
      * requêtes jusqu'au délai de lecture (mesuré : ~2 s par requête suivante).
      * Le traitement reste séquentiel, mais plus rien n'attend un client muet. */
-    struct { int fd; long long t; } pend[WEB_MAX_PENDING];
+    struct { int fd; int partial; long long t; } pend[WEB_MAX_PENDING];
     int np = 0;
     for (;;) {
+        int npart = 0;
         struct pollfd pfd[1 + WEB_MAX_PENDING];
         pfd[0].fd = ls; pfd[0].events = POLLIN; pfd[0].revents = 0;
         for (int i = 0; i < np; i++) {
             pfd[1 + i].fd = pend[i].fd;
-            pfd[1 + i].events = POLLIN;
+            /* requête partielle : ses octets déjà là réveilleraient poll sans
+             * fin ; on y revient toutes les 10 ms */
+            pfd[1 + i].events = pend[i].partial ? POLLRDHUP : POLLIN;
+            npart += pend[i].partial;
             pfd[1 + i].revents = 0;
         }
-        int r = poll(pfd, (nfds_t)(1 + np), 1000);
+        int r = poll(pfd, (nfds_t)(1 + np), npart ? 10 : 1000);
         if (r < 0) { if (errno == EINTR) continue; break; }
 
-        struct timespec ts;
-        clock_gettime(CLOCK_MONOTONIC, &ts);
-        long long now = (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+        long long now = now_ms();
 
         /* Clients prêts (requête arrivée, ou fermeture) → servis ; clients
          * muets trop longtemps → fermés. Parcours à rebours : on retire en
          * remontant le dernier, déjà examiné. */
         for (int i = np - 1; i >= 0; i--) {
-            int ready = pfd[1 + i].revents != 0;
-            if (ready || now - pend[i].t > WEB_IDLE_MS) {
-                if (ready)
-                    handle_client(pend[i].fd);
+            int re = pfd[1 + i].revents, was = pend[i].partial;
+            int ready = (re || was) && req_ready(pend[i].fd);
+            pend[i].partial = (re || was) && !ready;
+            if (pend[i].partial && !was)
+                pend[i].t = now;               /* début de la requête */
+            /* incomplète et le client a raccroché, ou traîne trop */
+            int late = pend[i].partial && ((re & (POLLRDHUP | POLLERR | POLLHUP)) ||
+                                           now - pend[i].t > WEB_PART_MS);
+            if (ready || late || now - pend[i].t > WEB_IDLE_MS) {
+                if (ready || late)
+                    handle_client(pend[i].fd, late);
                 close(pend[i].fd);
                 pend[i] = pend[--np];
             }
@@ -1233,6 +1347,7 @@ int main(int argc, char **argv)
                 if (np < WEB_MAX_PENDING) {
                     pend[np].fd = fd;
                     pend[np].t  = now;
+                    pend[np].partial = 0;
                     np++;
                 } else {
                     close(fd);          /* table pleine : refus net */

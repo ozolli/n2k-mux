@@ -39,7 +39,9 @@ static int rank_of(const aisdedup_t *a, int pgn, int src)
     const char *ident = registry_ident(a->reg, src);
     const char *name  = ident ? config_source_name(a->cfg, ident) : NULL;
     const cfg_rule_t *r = config_rule(a->cfg, pgn, NULL);
-    if (name && r && r->mode == CFG_PICK_FUSION) {
+    /* L'ordre de la règle vaut quel que soit son mode : en « priority », le
+     * repli par adresse donnait la main à l'adresse la plus basse. */
+    if (name && r) {
         for (int i = 0; i < r->n_sources; i++)
             if (strcmp(r->sources[i], name) == 0)
                 return i;

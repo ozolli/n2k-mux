@@ -88,6 +88,18 @@ int main(void)
     expect("C src51 @4000", aisdedup_accept(&d, 129039, C, 51, 4000), false); /* 50 < 51 */
     expect("C src50 @4100", aisdedup_accept(&d, 129039, C, 50, 4100), true);
 
+    /* règle « priority » : l'ordre de la règle vaut aussi, pas l'adresse */
+    config_t cp;
+    aisdedup_t dp;
+    char ini[256];
+    snprintf(ini, sizeof ini, "[sources]\nAIS = %s\nDH = %s\n[priority]\n129039 = DH, AIS\n",
+             registry_ident(&reg, EMTRAK), registry_ident(&reg, DH));
+    config_parse_string(&cp, ini);
+    aisdedup_init(&dp, &cp, &reg);
+    expect("priority : DataHub en tête",  aisdedup_accept(&dp, 129039, A, DH,     5000), true);
+    expect("priority : em-trak second",   aisdedup_accept(&dp, 129039, A, EMTRAK, 5000), false);
+    expect("priority : DataHub le garde", aisdedup_accept(&dp, 129039, A, DH,     5100), true);
+
     fprintf(stderr, "\n--- Récapitulatif ---\néchecs : %d\n", failures);
     return failures ? 1 : 0;
 }

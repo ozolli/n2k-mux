@@ -63,7 +63,7 @@
 #define CFG_MAX_SOURCES   32
 #define CFG_MAX_RULES     64
 #define CFG_MAX_PRIO       8    /* sources par règle */
-#define CFG_MAX_IGNORE    16
+#define CFG_MAX_IGNORE    64   /* valeurs par liste : [ignore], no_n2k, no_0183 */
 #define CFG_MAX_RATES     32   /* limites de débit par type de phrase */
 #define CFG_MAX_TALKERS   32   /* talker 0183 spécifique par PGN */
 #define CFG_MAX_SENTENCES 64   /* (pgn,type) de la liste blanche de phrases 0183 */
@@ -163,8 +163,7 @@ const cfg_rule_t *config_rule(const config_t *c, int pgn, const char *disc);
 bool config_ignore_src(const config_t *c, int src);
 bool config_ignore_pgn(const config_t *c, int pgn);
 
-/* Sorties par PGN ([output] no_n2k / no_0183). true = à émettre (défaut). */
-bool config_emit_n2k(const config_t *c, int pgn);
+/* Sortie 0183 de ce PGN ([output] no_0183). true = à émettre (défaut). */
 bool config_emit_0183(const config_t *c, int pgn);
 
 /* Intervalle minimum (ms) entre deux phrases d'un type donné ([rate]).

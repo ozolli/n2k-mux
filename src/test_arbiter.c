@@ -7,7 +7,7 @@
  * Monte un registre (identités résolues via des messages JSONL réalistes) et
  * une config, puis contrôle les décisions : priorité, failover par timeout,
  * mode min (participants multiples), discriminant, source non résolue / non
- * configurée / hors-règle, et exclusions (src<=0, PGN>=262144).
+ * configurée / hors-règle, et exclusions (src<0, PGN>=262144).
  */
 
 #include "jsonl.h"
@@ -138,6 +138,32 @@ int main(void)
     expect("src=0 non exclu d'office", decide(&arb, "{\"src\":0,\"pgn\":129025,\"fields\":{}}", 9000).result, ARB_REJECT_UNKNOWN_SRC);
     expect("PGN>=262144 ignoré", decide(&arb, "{\"src\":5,\"pgn\":262161,\"fields\":{}}", 9000).result, ARB_IGNORED);
     expect("PGN [ignore] config", decide(&arb, "{\"src\":5,\"pgn\":130311,\"fields\":{}}", 9000).result, ARB_IGNORED);
+
+    /* --- source vivante mais SANS donnée --- */
+    static const char SCX_POS[] = "{\"src\":5,\"pgn\":129025,\"fields\":{\"Latitude\":47.5,\"Longitude\":-3.2}}";
+    static const char SCX_NIL[] = "{\"src\":5,\"pgn\":129025,\"fields\":{}}";
+    static const char VER_POS[] = "{\"src\":6,\"pgn\":129025,\"fields\":{\"Latitude\":47.5,\"Longitude\":-3.2}}";
+    static const char VER_NIL[] = "{\"src\":6,\"pgn\":129025,\"fields\":{}}";
+    expect("SCX avec position", decide(&arb, SCX_POS, 20000).result, ARB_ACCEPT);
+    expect("SCX perd son point : encore retenu", decide(&arb, SCX_NIL, 22000).result, ARB_ACCEPT);
+    expect("VER attend le délai", decide(&arb, VER_POS, 24000).result, ARB_REJECT_PRIORITY);
+    decide(&arb, SCX_NIL, 25500);
+    expect("VER prend le relais d'un SCX sans point", decide(&arb, VER_POS, 25600).result, ARB_ACCEPT);
+    expect("SCX sans point supplanté", decide(&arb, SCX_NIL, 25700).result, ARB_REJECT_PRIORITY);
+    expect("SCX retrouve son point : reprend la main", decide(&arb, SCX_POS, 26000).result, ARB_ACCEPT);
+    expect("VER supplanté de nouveau", decide(&arb, VER_POS, 26100).result, ARB_REJECT_PRIORITY);
+    /* plus personne n'a de donnée : la première qui émet, une seule */
+    decide(&arb, SCX_NIL, 40000);
+    expect("aucune donnée : SCX retenu", decide(&arb, SCX_NIL, 40100).result, ARB_ACCEPT);
+    expect("aucune donnée : VER rejeté", decide(&arb, VER_NIL, 40200).result, ARB_REJECT_PRIORITY);
+    /* 129029 : position présente mais annoncée sans point */
+    config_t cg;
+    arbiter_t ag;
+    config_parse_string(&cg, "[sources]\nSCX = SER_SCX\nVER = SER_VER\n[priority]\n129029 = SCX, VER\n");
+    arbiter_init(&ag, &cg, &reg);
+    decide(&ag, "{\"src\":5,\"pgn\":129029,\"fields\":{\"Method\":\"no GNSS\",\"Latitude\":0.0}}", 1000);
+    expect("129029 « no GNSS » ne bloque pas le secours",
+           decide(&ag, "{\"src\":6,\"pgn\":129029,\"fields\":{\"Method\":\"GNSS fix\",\"Latitude\":47.5}}", 1100).result, ARB_ACCEPT);
 
     fprintf(stderr, "\n--- Récapitulatif ---\néchecs : %d\n", failures);
     return failures ? 1 : 0;
