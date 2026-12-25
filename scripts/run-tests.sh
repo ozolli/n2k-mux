@@ -721,6 +721,49 @@ hdg = 10
   esac
   kill "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null
   rm -rf "$WD"
+  # Étanchéité simulé / réel : l'interface lit et écrit la config de la chaîne en
+  # marche, et refuse une page chargée sous l'autre chaîne.
+  WD=$(mktemp -d)
+  printf '[output]\ntalker = II\n\n[sources]\nREEL = 111\n' > "$WD/c.ini"
+  printf '[output]\ntalker = II\n\n[sources]\nSIMU = 222\n' > "$WD/s.ini"
+  cp "$WD/c.ini" "$WD/c.ref"; cp "$WD/s.ini" "$WD/s.ref"
+  ./n2k-mux-web "$WD/c.ini" --port "$PORT" --sim-control "$WD/sim.ctl" --sim-state "$WD/st" \
+    --sim-config "$WD/s.ini" >/dev/null 2>&1 &
+  WPID=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break
+    sleep 0.1
+  done
+  # confpost CHAÎNE NOM → code HTTP (CHAÎNE vide : en-tête absent)
+  confpost() { curl -s -m 3 -o /dev/null -w '%{http_code}' -X POST -H 'X-N2K-Mux: 1' ${1:+-H "X-N2K-Chain: $1"} \
+    --data-binary "[output]
+talker = II
+
+[sources]
+$2 = 333
+" "http://127.0.0.1:$PORT/api/config"; }
+  touch "$WD/st"                                   # chaîne simulée en marche
+  r=$(curl -s -m 3 "http://127.0.0.1:$PORT/api/rules")
+  case "$r" in
+    *'"chain":"sim"'*SIMU*) ok "étanchéité : en simulé, l'interface lit la config du simulateur" ;;
+    *) ko "étanchéité : règles lues en simulé : $r" ;;
+  esac
+  a=$(confpost real X); b=$(confpost '' X); c=$(confpost simx X)
+  if [ "$a$b$c" = 409409409 ] && cmp -s "$WD/c.ini" "$WD/c.ref" && cmp -s "$WD/s.ini" "$WD/s.ref"; then
+    ok "étanchéité : page d'une autre chaîne refusée (409), rien d'écrit"
+  else ko "étanchéité : page d'une autre chaîne → $a $b $c"; fi
+  touch "$WD/st"; a=$(confpost sim NSIM)
+  if [ "$a" = 200 ] && grep -q NSIM "$WD/s.ini" && cmp -s "$WD/c.ini" "$WD/c.ref" && [ ! -e "$WD/c.ini.bak" ]; then
+    ok "étanchéité : un réglage en simulé laisse la config réelle intacte"
+  else ko "étanchéité : réglage en simulé → $a"; fi
+  rm -f "$WD/st"; cp "$WD/s.ini" "$WD/s.ref"       # retour en réel
+  a=$(confpost sim X); cmp -s "$WD/c.ini" "$WD/c.ref" || a=ecrit
+  b=$(confpost real NREEL)
+  if [ "$a$b" = 409200 ] && grep -q NREEL "$WD/c.ini" && cmp -s "$WD/s.ini" "$WD/s.ref"; then
+    ok "étanchéité : de retour en réel, page simulée refusée et config réelle seule écrite"
+  else ko "étanchéité : retour en réel → $a $b"; fi
+  kill "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null
+  rm -rf "$WD"
   # Client lent, réglage aberrant, graine conservée, config illisible.
   WD=$(mktemp -d); mkdir "$WD/st"
   printf '[output]\ntalker = II\n' > "$WD/c.ini"

@@ -52,6 +52,8 @@ EnvironmentFile=-/etc/default/n2k-mux
 # et SIM_STOP remplacent ces commandes ; les poser VIDES (SIM_START= et
 # SIM_STOP=) revient à l'ancien comportement : la bascule rend seulement le
 # simulateur muet ou parlant.
+# Tant que la chaîne simulée tourne, les onglets Sources et Arbitrage lisent et
+# écrivent SA config (SIMCONF, --sim-config), jamais $CONF.
 # « $$ » dans ExecStart : systemd développe lui-même ${NOM} et prend
 # « ${SIM_START-défaut} » pour un nom de variable invalide, remplacé par une
 # chaîne VIDE (la bascule ne faisait alors que rendre le simulateur muet).
@@ -61,7 +63,7 @@ EnvironmentFile=-/etc/default/n2k-mux
 # le défaut est $HOME/.qtVlm/polar, soit /root/.qtVlm/polar pour ce service qui
 # tourne en root : il faut donc la poser pour pointer sur le qtVlm de
 # l'utilisateur. ProtectHome=read-only laisse /home lisible.
-ExecStart=/bin/sh -c 'N2K_MUX_WEB_AUTH="${WEB_AUTH:-}" N2K_MUX_WEB_TRUST_IP="${WEB_TRUST_IP:-}" exec "$WEB" "$CONF" --sources /run/n2k-mux/sources.json --stats /run/n2k-mux/stats.json --busmap /run/n2k-mux/busmap.json --port "$PORT" --bind "$BIND" --reload-cmd "pkill -HUP -x n2k-mux" --sim-control "${SIMCTL:-/etc/n2k-mux/sim.ctl}" --sim-state "${SIMSTATE:-/run/n2k-mux/sim.state}" ${POLAR_DIR:+--polar-dir "$POLAR_DIR"} --sim-start "$${SIM_START-$$SWITCH sim}" --sim-stop "$${SIM_STOP-$$SWITCH real}"'
+ExecStart=/bin/sh -c 'N2K_MUX_WEB_AUTH="${WEB_AUTH:-}" N2K_MUX_WEB_TRUST_IP="${WEB_TRUST_IP:-}" exec "$WEB" "$CONF" --sources /run/n2k-mux/sources.json --stats /run/n2k-mux/stats.json --busmap /run/n2k-mux/busmap.json --port "$PORT" --bind "$BIND" --reload-cmd "pkill -HUP -x n2k-mux" --sim-control "${SIMCTL:-/etc/n2k-mux/sim.ctl}" --sim-state "${SIMSTATE:-/run/n2k-mux/sim.state}" --sim-config "${SIMCONF:-/etc/n2k-mux/n2k-sim.ini}" ${POLAR_DIR:+--polar-dir "$POLAR_DIR"} --sim-start "$${SIM_START-$$SWITCH sim}" --sim-stop "$${SIM_STOP-$$SWITCH real}"'
 
 # Secret du cookie de session (page de connexion) : /var/lib/n2k-mux/web_secret,
 # 0600, créé au premier démarrage. Il survit aux redémarrages ; le supprimer

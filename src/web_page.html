@@ -22,6 +22,7 @@ code{color:var(--code)}.pill{display:inline-block;background:var(--btn);border-r
 .bar>i{display:block;height:100%;background:var(--active)}
 .btn{background:var(--save);color:#fff;border:0;padding:.5em 1.1em;border-radius:6px;cursor:pointer;margin-right:.5em}
 .btn.sec{background:var(--btn);color:var(--fg);border:1px solid var(--border)}
+.simcfg{margin:.6em 0;color:var(--warn);font-weight:600}
 #arb_msg,#src_msg{margin:.6em 0;padding:.5em .8em;border-radius:6px;display:none}#arb_msg.ok,#src_msg.ok{display:block;background:var(--okbg);color:var(--okfg)}
 #arb_msg.err,#src_msg.err{display:block;background:var(--errbg);color:var(--errfg);white-space:pre-wrap}
 .ni{background:var(--inbg);color:var(--fg);border:1px solid var(--border);border-radius:4px;padding:.15em .4em;width:7em}
@@ -48,11 +49,11 @@ td.c,th.c{text-align:center}
 <span style='margin-left:auto;display:flex;gap:.5em;align-items:center'><button id='logout' class='hbtn' title='Déconnexion / Sign out' hidden>⏻</button><button id='lang' class='hbtn' title='Langue / Language'></button><button id='theme' class='hbtn' title='Thème / Theme'></button><small id='clock'></small></span></header>
 <main>
 <section id='sources' class='tab on'>
-<div id='src_msg'></div>
+<div class='simcfg' hidden data-i18n='sim_cfg'></div><div id='src_msg'></div>
 <div style='margin:.2em 0 .6em'><button class='btn' id='src_save' data-i18n='save_names'>Enregistrer les noms</button><button class='btn sec' id='src_reload' data-i18n='refresh'>Rafraîchir</button><small> &nbsp;<span data-i18n='src_help'></span></small></div>
 <div id='src_body'>…</div></section>
 <section id='arbitrage' class='tab'>
-<div id='arb_msg'></div>
+<div class='simcfg' hidden data-i18n='sim_cfg'></div><div id='arb_msg'></div>
 <div style='margin:.2em 0 .6em'><button class='btn' id='arb_save' data-i18n='save_arb'>Enregistrer l'arbitrage</button><button class='btn sec' id='arb_reload' data-i18n='refresh'>Rafraîchir</button><label class=sl style='margin-left:.6em'><input type=checkbox id='arb_unseen'> <span data-i18n='show_unseen'></span></label><small> &nbsp;<span data-i18n='arb_help'></span></small></div>
 <div id='arb_load' class='card' style='margin-bottom:.6em'></div>
 <div id='arb_body'>…</div></section>
@@ -90,6 +91,7 @@ t_total:'Nombre total de messages de ce PGN reçus depuis le démarrage du daemo
 t_hz:'Fréquence d’arrivée mesurée du PGN (messages par seconde, toutes sources confondues)',
 t_ign:'Ignorer complètement ce PGN : ni arbitrage, ni sortie 0183/N2K ([ignore] pgn)',
 measured:'mesuré',estimated:'estimé',frames_s:'trames/s',sent_s:'phrases/s',of_baud:b=>'hors AIS, sur '+b+' bauds',
+sim_cfg:'Chaîne simulée : ces réglages ne concernent que le simulateur, la configuration réelle n’est pas modifiée.',chain_moved:'Rien n’a été enregistré : la chaîne a changé (simulée ↔ réelle) depuis l’affichage. Rechargez.',
 names_saved:'Noms enregistrés et rechargés.',arb_saved:'Arbitrage enregistré et rechargé.',rej_line:'Refusé — ligne ',err_pfx:'Erreur : ',
 no_src:'Aucune source vue (le daemon tourne ?).',line:'ligne ',na_src:'sources.json ou config indisponible.',na_bm:'busmap/rules indisponible (daemon avec --busmap ?).',
 to_name:'à nommer',ignore_lbl:'ignorer',show_unseen:'PGN non vus',arb_none:'Aucun PGN vu pour l’instant (le bus émet ? sinon, cocher « PGN non vus »).',
@@ -146,6 +148,7 @@ t_total:'Total number of messages of this PGN received since daemon start',
 t_hz:'Measured arrival rate of the PGN (messages per second, all sources combined)',
 t_ign:'Completely ignore this PGN: no arbitration, no 0183/N2K output ([ignore] pgn)',
 measured:'measured',estimated:'estimated',frames_s:'frames/s',sent_s:'sentences/s',of_baud:b=>'without AIS, of '+b+' baud',
+sim_cfg:'Simulated chain: these settings only affect the simulator, the real configuration is not modified.',chain_moved:'Nothing was saved: the chain changed (simulated ↔ real) since this was displayed. Reload.',
 names_saved:'Names saved and reloaded.',arb_saved:'Arbitration saved and reloaded.',rej_line:'Rejected — line ',err_pfx:'Error: ',
 no_src:'No source seen (is the daemon running?).',line:'line ',na_src:'sources.json or config unavailable.',na_bm:'busmap/rules unavailable (daemon with --busmap?).',
 to_name:'to name',ignore_lbl:'ignore',show_unseen:'unseen PGNs',arb_none:'No PGN seen yet (is the bus active? otherwise tick “unseen PGNs”).',
@@ -203,8 +206,15 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
 async function jget(u){const r=await fetch(u);if(!r.ok){let e=null;try{e=await r.json();}catch(x){}
  throw new Error(e&&e.err?e.err+(e.line?' ('+T('line')+e.line+')':''):r.status);}return r.json()}
 const why=e=>' '+esc(e&&e.message||'');
+// Config éditée = celle de la chaîne en marche. La page renvoie la chaîne reçue
+// avec les règles : après une bascule, le serveur refuse au lieu d'écrire les
+// réglages du simulateur dans la config réelle (ou l'inverse).
+let SRCCHAIN='';
+function showChain(ru){document.querySelectorAll('.simcfg').forEach(e=>{e.hidden=ru.chain!=='sim';});}
+async function postConfig(chain,body){const r=await fetch('/api/config',{method:'POST',headers:{'X-N2K-Mux':'1','X-N2K-Chain':chain},body:body});return r.json();}
+function rejMsg(d){return d.chain?T('chain_moved'):T('rej_line')+(d.line||'?')+' : '+(d.err||'');}
 function smsg(t,cls){const m=$('#src_msg');m.textContent=t;m.className=t?(cls||'ok'):'';}
-async function renderSources(){try{const r=await Promise.all([jget('/api/sources'),jget('/api/rules')]);const a=r[0],ru=r[1];
+async function renderSources(){try{const r=await Promise.all([jget('/api/sources'),jget('/api/rules')]);const a=r[0],ru=r[1];SRCCHAIN=ru.chain;showChain(ru);
  a.sort((x,y)=>x.src-y.src);
  const nm={};for(const s of (ru.sources||[]))nm[s.ident]=s.name;
  const ig=(ru.ignore&&ru.ignore.src)||[];
@@ -242,8 +252,8 @@ async function saveSrc(){try{const ru=await jget('/api/rules');
  // [ignore] src : les adresses du tableau selon leur case, les AUTRES gardées.
  const igs=new Set((ru.ignore&&ru.ignore.src)||[]);document.querySelectorAll('#src_body input.ig').forEach(i=>{igs[i.checked?'add':'delete'](+i.dataset.src);});
  const ignore={src:[...igs].sort((a,b)=>a-b),pgn:(ru.ignore&&ru.ignore.pgn)||[]};
- const res=await fetch('/api/config',{method:'POST',headers:{'X-N2K-Mux':'1'},body:genIni(ru.talker,sources,rules,ignore,ru.rates,ru.no_n2k,ru.no_0183,ru.talkers,ru.sentences)});const d=await res.json();
- d.ok?smsg(T('names_saved'),'ok'):smsg(T('rej_line')+(d.line||'?')+' : '+(d.err||''),'err');
+ const d=await postConfig(SRCCHAIN,genIni(ru.talker,sources,rules,ignore,ru.rates,ru.no_n2k,ru.no_0183,ru.talkers,ru.sentences));
+ d.ok?smsg(T('names_saved'),'ok'):smsg(rejMsg(d),'err');
  if(d.ok)setTimeout(renderSources,2500);
 }catch(e){smsg(T('err_pfx')+e,'err');}}
 // La barre s'arrête à 100 %, pas le nombre : un dépassement doit se voir.
@@ -281,7 +291,7 @@ function setInt(ui,val){const u=ARB.units[ui],v=parseInt(val,10)||0;u.o183ms=v||
  (PGN2SENT[u.pgn]||[]).forEach(t=>setRate(t,v));}
 function amsg(t,cls){const m=$('#arb_msg');m.textContent=t;m.className=t?(cls||'ok'):'';}
 async function loadArb(){try{
- const r=await Promise.all([jget('/api/busmap'),jget('/api/rules')]);const bm=r[0],ru=r[1];
+ const r=await Promise.all([jget('/api/busmap'),jget('/api/rules')]);const bm=r[0],ru=r[1];showChain(ru);
  const rmap={};for(const x of (ru.rules||[]))rmap[akey(x.pgn,x.disc)]=x;
  ARB={ru:ru,talker:ru.talker||'II',sources:ru.sources||[],rates:ru.rates||[],ignore:ru.ignore||{src:[],pgn:[]},units:[]};
  const seen={};
@@ -369,8 +379,8 @@ function arbIni(){const A=ARB,ru=A.ru||{},by=new Map();for(const u of A.units)if
  const ign={src:(A.ignore&&A.ignore.src)||[],pgn:us.filter(u=>u.ign).map(u=>u.pgn)};
  return genIni(A.talker,A.sources,rules,ign,A.rates,noN,noO,tks,sents);}
 $('#arb_save').onclick=async()=>{if(!ARB)return;
- const r=await fetch('/api/config',{method:'POST',headers:{'X-N2K-Mux':'1'},body:arbIni()});const d=await r.json();
- d.ok?amsg(T('arb_saved'),'ok'):amsg(T('rej_line')+(d.line||'?')+' : '+(d.err||''),'err');if(d.ok)setTimeout(loadArb,2500);};
+ const d=await postConfig(ARB.ru.chain,arbIni());
+ d.ok?amsg(T('arb_saved'),'ok'):amsg(rejMsg(d),'err');if(d.ok)setTimeout(loadArb,2500);};
 $('#arb_reload').onclick=loadArb;
 $('#arb_unseen').checked=localStorage.getItem('arb_unseen')==='1';
 $('#arb_unseen').onchange=e=>{localStorage.setItem('arb_unseen',e.target.checked?'1':'');if(ARB)drawArb();};

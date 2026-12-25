@@ -72,6 +72,9 @@ static const char *g_reload_cmd  = NULL;
 static const char *g_sim_path    = "/etc/n2k-mux/sim.ctl";
 /* État DÉDUIT publié par n2k-sim --state : éphémère, donc dans /run. */
 static const char *g_sim_state   = "/run/n2k-mux/sim.state";
+/* Config d'arbitrage de la chaîne SIMULÉE : quand le simulateur tourne, c'est
+ * elle que l'interface lit et écrit, jamais celle du bord. */
+static const char *g_sim_cfg     = "/etc/n2k-mux/n2k-sim.ini";
 /* Dossier des polaires proposées (.pol / .csv). Défaut : celui de qtVlm de
  * l'utilisateur qui lance le serveur, $HOME/.qtVlm/polar (V MAJUSCULE). */
 static char        g_polar_dir[512] = "";
@@ -657,6 +660,14 @@ static int sim_running(void)
     return st.st_mtime <= now + 1 && now - st.st_mtime <= SIM_ALIVE_S;
 }
 
+/* Un réglage fait en mode simulé ne doit JAMAIS toucher la config réelle : la
+ * config lue et écrite est celle de la chaîne qui tourne. La page renvoie avec
+ * son POST la chaîne reçue de /api/rules (X-N2K-Chain) ; si elle a changé
+ * depuis (bascule entre-temps) ou manque (page d'une version précédente), rien
+ * n'est écrit. */
+static const char *chain_name(int sim) { return sim ? "sim" : "real"; }
+static const char *chain_cfg(int sim)  { return sim ? g_sim_cfg : g_cfg_path; }
+
 /* GET /api/sim : état courant du pilotage, en JSON (null = automatique). */
 static void serve_sim(int fd)
 {
@@ -793,9 +804,11 @@ static void serve_rules(int fd)
 {
     config_t c;
     static char buf[32768];
+    int sim = sim_running();
+    const char *cfg_path = chain_cfg(sim);
     OUT(o, buf);
     config_init(&c);
-    if (g_cfg_path && !config_load(&c, g_cfg_path) && access(g_cfg_path, F_OK) == 0) {
+    if (cfg_path && !config_load(&c, cfg_path) && access(cfg_path, F_OK) == 0) {
         /* Fichier présent mais refusé : une ERREUR, pas des règles vides, que
          * la page enregistrerait à la place de la config. Fichier absent :
          * config vide, qu'elle peut créer. */
@@ -807,7 +820,7 @@ static void serve_rules(int fd)
     }
     char e[CFG_IDENT_LEN * 2];
     json_escape(e, sizeof e, c.talker);
-    ap(&o, "{\"talker\":\"%s\",\"sources\":[", e);
+    ap(&o, "{\"chain\":\"%s\",\"talker\":\"%s\",\"sources\":[", chain_name(sim), e);
     for (int i = 0; i < c.n_sources; i++) {
         json_escape(e, sizeof e, c.sources[i].name);  ap(&o, "%s{\"name\":\"%s\",", i ? "," : "", e);
         json_escape(e, sizeof e, c.sources[i].ident); ap(&o, "\"ident\":\"%s\"}", e);
@@ -862,8 +875,9 @@ static void serve_rules(int fd)
     send_out(fd, &o);
 }
 
-/* POST /api/validate et /api/config : `body` = texte INI. */
-static void handle_config_post(int fd, char *body, int write_it)
+/* POST /api/validate (cfg_path NULL, write_it 0) et /api/config : `body` = texte
+ * INI, fusionné dans `cfg_path`. */
+static void handle_config_post(int fd, char *body, int write_it, const char *cfg_path)
 {
     config_t cfg;
     config_init(&cfg);
@@ -883,8 +897,8 @@ static void handle_config_post(int fd, char *body, int write_it)
         size_t      to_len   = strlen(body);
         static char oldbuf[FILE_MAX], merged[FILE_MAX];
         size_t      oldlen = 0;
-        if (g_cfg_path &&
-            read_file(g_cfg_path, oldbuf, sizeof oldbuf, &oldlen) == 0 && oldlen > 0) {
+        if (cfg_path &&
+            read_file(cfg_path, oldbuf, sizeof oldbuf, &oldlen) == 0 && oldlen > 0) {
             int mn = ini_merge(oldbuf, body, merged, sizeof merged);
             if (mn > 0) {
                 config_t chk;
@@ -895,11 +909,11 @@ static void handle_config_post(int fd, char *body, int write_it)
                 }
             }
         }
-        if (g_cfg_path)
-            backup_file(g_cfg_path);   /* .bak : filet en cas de fusion imparfaite */
-        if (!g_cfg_path || file_replace(g_cfg_path, to_write, to_len) != 0) {
+        if (cfg_path)
+            backup_file(cfg_path);   /* .bak : filet en cas de fusion imparfaite */
+        if (!cfg_path || file_replace(cfg_path, to_write, to_len) != 0) {
             send_jsonf(fd, "{\"ok\":false,\"line\":0,\"err\":\"écriture impossible (%s)\"}",
-                       g_cfg_path ? strerror(errno) : "aucun fichier");
+                       cfg_path ? strerror(errno) : "aucun fichier");
             return;
         }
         if (g_reload_cmd && g_reload_cmd[0]) {
@@ -913,6 +927,24 @@ static void handle_config_post(int fd, char *body, int write_it)
              TF(ok), ok ? 0 : cfg.err_line, esc, TF(reloaded));
     send_text(fd, ok ? 200 : 400, ok ? "OK" : "Bad Request",
               "application/json", out);
+}
+
+/* POST /api/config : écrit la config de la chaîne en marche, si c'est bien celle
+ * que la page éditait (cf. chain_cfg). `chain` = valeur de X-N2K-Chain ou NULL. */
+static void handle_config_save(int fd, char *body, const char *chain)
+{
+    int sim = sim_running();
+    const char *want = chain_name(sim);
+    size_t n = strlen(want);
+    if (chain) chain += strspn(chain, " \t");
+    if (!chain || strncmp(chain, want, n) != 0 || !strchr("\r\n \t", chain[n])) {
+        char out[160];
+        snprintf(out, sizeof out, "{\"ok\":false,\"line\":0,\"chain\":\"%s\","
+                 "\"err\":\"chaîne différente de celle de la page, rien n'est écrit\"}", want);
+        send_text(fd, 409, "Conflict", "application/json", out);
+        return;
+    }
+    handle_config_post(fd, body, 1, chain_cfg(sim));
 }
 
 /* 303 vers `loc`, avec éventuellement un Set-Cookie. */
@@ -1122,7 +1154,8 @@ static void handle_client(int fd, int late)
             serve_polars(fd);
         else if (strcmp(path, "/api/config") == 0) {
             static char buf[FILE_MAX]; size_t len = 0;
-            if (g_cfg_path && read_file(g_cfg_path, buf, sizeof buf, &len) == 0)
+            const char *cfg_path = chain_cfg(sim_running());
+            if (cfg_path && read_file(cfg_path, buf, sizeof buf, &len) == 0)
                 send_resp(fd, 200, "OK", "text/plain; charset=utf-8", buf, len);
             else
                 send_text(fd, 200, "OK", "text/plain; charset=utf-8", "");
@@ -1130,9 +1163,11 @@ static void handle_client(int fd, int late)
             send_text(fd, 404, "Not Found", "text/plain", "404\n");
     } else if (strcmp(method, "POST") == 0 && body) {
         if (strcmp(path, "/api/validate") == 0)
-            handle_config_post(fd, body, 0);
-        else if (strcmp(path, "/api/config") == 0)
-            handle_config_post(fd, body, 1);
+            handle_config_post(fd, body, 0, NULL);
+        else if (strcmp(path, "/api/config") == 0) {
+            const char *ch = strcasestr(req, "\r\nX-N2K-Chain:");
+            handle_config_save(fd, body, ch && ch < body ? ch + 14 : NULL);
+        }
         else if (strcmp(path, "/api/sim") == 0)
             handle_sim_post(fd, body);
         else
@@ -1173,6 +1208,7 @@ int main(int argc, char **argv)
         { "--bind", &bind_addr },         { "--reload-cmd", &g_reload_cmd },
         { "--auth", &g_auth },            { "--secret", &g_secret_path },
         { "--sim-control", &g_sim_path }, { "--sim-state", &g_sim_state },
+        { "--sim-config", &g_sim_cfg },
         { "--polar-dir", &polar_dir },    { "--sim-start", &g_sim_start },
         { "--sim-stop", &g_sim_stop },    { "--trust-ip", &trust_s },
     };
@@ -1203,6 +1239,9 @@ int main(int argc, char **argv)
                 "                défaut $STATE_DIRECTORY/web_secret, sinon /var/lib/n2k-mux)\n"
                 "  --sim-control P    fichier de pilotage du simulateur\n"
                 "                (défaut /etc/n2k-mux/sim.ctl ; cf. n2k-sim --control)\n"
+                "  --sim-config P     config éditée quand la chaîne simulée tourne\n"
+                "                (défaut /etc/n2k-mux/n2k-sim.ini) ; config.ini n'est\n"
+                "                alors ni lue ni écrite\n"
                 "  --polar-dir D      dossier des polaires proposées (.pol/.csv)\n"
                 "                (défaut $HOME/.qtVlm/polar)\n"
                 "  --sim-state P      état déduit publié par n2k-sim --state\n"

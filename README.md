@@ -537,7 +537,7 @@ arbitrated stream as YDRAW/TCP (network qtVlm).
 n2k-mux-web [config.ini] [--sources P] [--stats P] [--busmap P] [--port N] [--bind ADDR]
             [--reload-cmd CMD] [--auth user:pass] [--allow-anonymous] [--secret F]
             [--trust-ip IP,...]
-            [--sim-control P] [--sim-state P] [--polar-dir D] [--sim-start CMD] [--sim-stop CMD]
+            [--sim-control P] [--sim-state P] [--sim-config P] [--polar-dir D] [--sim-start CMD] [--sim-stop CMD]
 ```
 
 Defaults: port 8080, bind `127.0.0.1`. `--auth` (or `N2K_MUX_WEB_AUTH` in the
@@ -552,7 +552,10 @@ alone (fixed DHCP lease, controlled LAN); only a local host name is accepted (IP
 dot-less, `.local`, `.lan`…) against DNS rebinding, and a POST still requires the
 `X-N2K-Mux` header. `--sim-control` (default `/etc/n2k-mux/sim.ctl`)
 and `--sim-state` (default `/run/n2k-mux/sim.state`) are the simulator's control and
-derived-state files, `--polar-dir` the polar folder. `--sim-start` / `--sim-stop` are
+derived-state files, `--polar-dir` the polar folder. While the simulated chain runs,
+the Sources and Arbitration tabs read and write `--sim-config` (default
+`/etc/n2k-mux/n2k-sim.ini`), never `config.ini`: `POST /api/config` must carry the
+`chain` returned by `/api/rules` in an `X-N2K-Chain` header, or gets a 409. `--sim-start` / `--sim-stop` are
 the switch commands (the service passes `n2k-mux-switch sim` / `real`; set
 `SIM_START=` and `SIM_STOP=` empty to make the toggle only mute the simulator).
 

@@ -318,8 +318,13 @@ CONFIG D'ARBITRAGE PROPRE : la chaîne simulée tourne avec `SIMCONF`
 appareils réels : les identités simulées (SCX20-SIM, MAD-SIM…) y étaient
 « non configurées », et la chaîne ne sortait AUCUNE phrase d'instrument sur
 10110, seulement l'AIS (défaut constaté le 2026-09-13 ; le port 2700 marchait,
-ydraw-bridge n'arbitrant pas). Limite connue : l'onglet Arbitrage de l'UI édite
-toujours la config de production, pas n2k-sim.ini. Ni actisense ni analyzer (le
+ydraw-bridge n'arbitrant pas). ÉTANCHÉITÉ (2026-12-25, à la demande : aucun
+réglage fait en simulé ne doit toucher un réglage réel) : tant que la chaîne
+simulée tourne (`sim_running`), l'UI lit et écrit SA config (`--sim-config`,
+SIMCONF), avec un bandeau dans Sources et Arbitrage. /api/rules publie `chain`
+(sim | real), que la page renvoie en `X-N2K-Chain` à POST /api/config : chaîne
+changée entre-temps ou en-tête absent → 409, rien d'écrit. Avant, ces onglets
+éditaient toujours la config de production. Ni actisense ni analyzer (le
 simulateur émet déjà le JSON de l'analyzer), ni ISO Request (il annonce ses
 identités spontanément). EXCLUSIVE des deux chaînes réelles (Conflicts).
 
@@ -638,7 +643,8 @@ Modules prévus (ordre d'implémentation) :
                 sources, règles, modes, rates, ignore, talkers, sentences, no_n2k/
                 no_0183), GET /api/config (INI brut), POST /api/validate
                 (config_parse_string → {ok,line,err}), POST /api/config (valide
-                PUIS écrit l'INI PUIS lance --reload-cmd).
+                PUIS écrit l'INI PUIS lance --reload-cmd ; en-tête X-N2K-Chain
+                exigé, cf. ÉTANCHÉITÉ).
                 Tout POST exige l'en-tête `X-N2K-Mux` (403 sinon), que la page
                 ajoute à ses fetch : protection anti-CSRF, un formulaire d'un
                 autre site ne peut pas le poser (identifiant HTTP Basic déjà
