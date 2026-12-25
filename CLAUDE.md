@@ -357,7 +357,9 @@ Options : `--once` (couverture : un de chaque PGN puis sort), `--duration SEC`,
 `--no-ais`, `--tick MS`, `--control FICHIER`, `--state FICHIER`,
 `--actisense-out FICHIER` (trames N2K en parallèle du JSON), `--wind-trace SEC`,
 `--mob-fix SEC` (délai d'acquisition GNSS de la balise AIS-MOB). La config compagnon **`n2k-sim.ini`** porte les Model
-Serial Code émis par le simulateur (SCX/VER/MAD/DST_BB/DST_TB/AIS/DH) → arbitrage
+Serial Code émis par le simulateur (SCX/VER/MAD/DST_BB/DST_TB/AIS ; plus de
+DataHub simulé depuis le 2026-12-25, il n'émettait plus rien : l'AIS vient du
+vrai, relayé du bus) → arbitrage
 résolu d'emblée, toute la table de conversion sort. Sert de test bout-en-bout
 (daemon, --ais-json, web) sans bus ni passerelle réels.
 

@@ -75,7 +75,6 @@
 #define DSTBB_SRC 20
 #define DSTTB_SRC 21
 #define AIS_SRC   30
-#define DH_SRC    31
 
 static volatile sig_atomic_t g_stop = 0;
 static void on_int(int s) { (void)s; g_stop = 1; }
@@ -845,7 +844,6 @@ static void e_identity(double t)
         { DSTBB_SRC, 2000020, "Airmar",      "DST810",      "DSTBB-SIM"  },
         { DSTTB_SRC, 2000021, "Airmar",      "DST810",      "DSTTB-SIM"  },
         { AIS_SRC,   2000030, "em-trak",     "B953",        "EMTRAK-SIM" },
-        { DH_SRC,    2000031, "PredictWind", "DataHub",     "DH-SIM"     },
     };
     (void)t;
     for (size_t i = 0; i < sizeof ID / sizeof *ID; i++) {

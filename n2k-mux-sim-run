@@ -92,8 +92,8 @@ PIDS+=($!)
 # rejoignent la chaîne simulée, en 0183 (via n2kd) ET en N2K sur le 2700. SEUL
 # l'AIS passe : le bus réel porte aussi la position du Veratron, qui
 # contredirait le bateau simulé. Instance --ais-json PROPRE, et non le flux
-# simulé : les adresses réelles (ex. DataHub en 178) et simulées (2, 4, 30,
-# 31…) se télescoperaient dans un registre commun. Sans ISO Request : une
+# simulé : les adresses réelles (ex. DataHub en 178) et simulées (2, 4,
+# 30…) se télescoperaient dans un registre commun. Sans ISO Request : une
 # source d'identité inconnue passe quand même la dédup tant qu'elle est seule
 # à émettre ce MMSI.
 # Côté 2700, les trames brutes (fast-packet NON réassemblé, 8 octets chacune)
