@@ -376,6 +376,8 @@ static int run_ais_json(config_t *cfg, const char *cfg_path, int verbose)
         if (!jsonl_parse(line, &m))
             continue;
         registry_observe(&reg, &m);   /* capte les identités (60928/126996) */
+        if (m.has_src)
+            aisdedup_heard(&dd, m.src, now);   /* récepteur vivant, tous PGN */
 
         if (m.is_header) {            /* n2kd exige l'en-tête analyzer */
             fputs(line, stdout);
