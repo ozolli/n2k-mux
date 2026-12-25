@@ -190,6 +190,11 @@ int main(void)
        "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,"
        "21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40\n") && config_ignore_pgn(&c4, 40));
 
+    /* série contenant un caractère de commentaire : entre guillemets */
+    ok("guillemets : lus", config_parse_string(&c4, "[sources]\nX = \"AB#1;2\"  ; note \"x\"\nY = 5\"\n"));
+    eq_str("guillemets : série entière", config_source_ident(&c4, "X"), "AB#1;2");
+    eq_str("guillemet isolé : littéral", config_source_ident(&c4, "Y"), "5\"");
+
     fprintf(stderr, "\n--- Récapitulatif ---\néchecs : %d\n", failures);
     return failures ? 1 : 0;
 }

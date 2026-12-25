@@ -179,7 +179,9 @@ static bool add_rule(config_t *c, int lineno, char *key, char *val)
 static bool feed(config_t *c, int *section, char *line, int lineno)
 {
     /* couper le commentaire */
-    char *p = line + strcspn(line, ";#");
+    size_t len = strlen(line);
+    const char *cm = ini_comment(line, line + len);
+    char *p = line + (cm ? (size_t)(cm - line) : len);
     if (!*p && p - line == LINE_LEN - 1 && p[-1] != '\n')
         return fail(c, lineno, "ligne trop longue (510 caractères au plus)");
     *p = '\0';
@@ -205,6 +207,12 @@ static bool feed(config_t *c, int *section, char *line, int lineno)
     char *val = trim(eq + 1);
     if (!*key)
         return fail(c, lineno, "clé vide");
+    /* « "AB#12" » : guillemets ôtés, contenu gardé tel quel */
+    size_t vl = strlen(val);
+    if (vl >= 2 && val[0] == '"' && val[vl - 1] == '"') {
+        val[vl - 1] = '\0';
+        val++;
+    }
 
     switch (*section) {
         case SEC_OUTPUT:
