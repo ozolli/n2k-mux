@@ -132,6 +132,16 @@ int main(void)
     char tiny[8];
     chk("débordement détecté", ini_merge(old_ini, new_ini, tiny, sizeof tiny) < 0);
 
+    /* 9. longue liste de PGN (40 valeurs) : rien n'est coupé. À 256 octets par
+     * valeur, l'interface web n'en enregistrait que 32, sans un mot. */
+    char li[640] = "[output]\nno_n2k = 129000";
+    for (int i = 1; i < 40; i++)
+        snprintf(li + strlen(li), sizeof li - strlen(li), ", %d", 129000 + i);
+    snprintf(li + strlen(li), sizeof li - strlen(li), "\n");
+    chk("longue liste : fusion", ini_merge("[output]\nno_n2k = 1  ; c\n", li, out3, sizeof out3) > 0);
+    chk("longue liste : relue", config_parse_string(&c, out3) && c.n_no_n2k == 40 &&
+        c.no_n2k_pgn[39] == 129039);
+
     printf("\n--- Récapitulatif ---\néchecs : %d\n", fails);
     return fails ? 1 : 0;
 }
