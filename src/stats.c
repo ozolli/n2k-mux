@@ -181,10 +181,11 @@ int stats_to_json(const stats_t *s, char *buf, size_t sz, uint64_t now)
     int w = snprintf(buf, sz,
                      "{\"window_s\":%.1f,\"msg_per_s\":%.1f,\"frames_per_s\":%.1f,"
                      "\"bus_load_pct\":%.1f,\"measured\":%s,\"last_msg_age_s\":%.1f,"
-                     "\"out_sent_per_s\":%.1f,\"out_bytes_per_s\":%.1f,\"out_load_pct\":%.1f,"
+                     "\"out_sent_per_s\":%.1f,\"out_bytes_per_s\":%.1f,\"out_load_pct\":%.1f,\"out_ref_baud\":%d,"
                      "\"pgns\":[\n", dt, mps, fps, load,
                      s->meas_frames > 0 ? "true" : "false",
-                     stats_last_msg_age_s(s, now), osps, obps, oload);
+                     stats_last_msg_age_s(s, now), osps, obps, oload,
+                     STATS_0183_REF_BAUD);
     if (w < 0 || (size_t)w >= sz) return -1;
     n += (size_t)w;
 

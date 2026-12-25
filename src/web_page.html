@@ -89,7 +89,7 @@ t_sources:'Sources vues sur le bus pour ce PGN. Cochée = retenue ; ordre de gau
 t_total:'Nombre total de messages de ce PGN reçus depuis le démarrage du daemon',
 t_hz:'Fréquence d’arrivée mesurée du PGN (messages par seconde, toutes sources confondues)',
 t_ign:'Ignorer complètement ce PGN : ni arbitrage, ni sortie 0183/N2K ([ignore] pgn)',
-measured:'mesuré',estimated:'estimé',frames_s:'trames/s',sent_s:'phrases/s',
+measured:'mesuré',estimated:'estimé',frames_s:'trames/s',sent_s:'phrases/s',of_baud:b=>'hors AIS, sur '+b+' bauds',
 names_saved:'Noms enregistrés et rechargés.',arb_saved:'Arbitrage enregistré et rechargé.',rej_line:'Refusé — ligne ',err_pfx:'Erreur : ',
 no_src:'Aucune source vue (le daemon tourne ?).',line:'ligne ',na_src:'sources.json ou config indisponible.',na_bm:'busmap/rules indisponible (daemon avec --busmap ?).',
 to_name:'à nommer',ignore_lbl:'ignorer',show_unseen:'PGN non vus',arb_none:'Aucun PGN vu pour l’instant (le bus émet ? sinon, cocher « PGN non vus »).',
@@ -145,7 +145,7 @@ t_sources:'Sources seen on the bus for this PGN. Checked = selected; left-to-rig
 t_total:'Total number of messages of this PGN received since daemon start',
 t_hz:'Measured arrival rate of the PGN (messages per second, all sources combined)',
 t_ign:'Completely ignore this PGN: no arbitration, no 0183/N2K output ([ignore] pgn)',
-measured:'measured',estimated:'estimated',frames_s:'frames/s',sent_s:'sentences/s',
+measured:'measured',estimated:'estimated',frames_s:'frames/s',sent_s:'sentences/s',of_baud:b=>'without AIS, of '+b+' baud',
 names_saved:'Names saved and reloaded.',arb_saved:'Arbitration saved and reloaded.',rej_line:'Rejected — line ',err_pfx:'Error: ',
 no_src:'No source seen (is the daemon running?).',line:'line ',na_src:'sources.json or config unavailable.',na_bm:'busmap/rules unavailable (daemon with --busmap?).',
 to_name:'to name',ignore_lbl:'ignore',show_unseen:'unseen PGNs',arb_none:'No PGN seen yet (is the bus active? otherwise tick “unseen PGNs”).',
@@ -246,14 +246,15 @@ async function saveSrc(){try{const ru=await jget('/api/rules');
  d.ok?smsg(T('names_saved'),'ok'):smsg(T('rej_line')+(d.line||'?')+' : '+(d.err||''),'err');
  if(d.ok)setTimeout(renderSources,2500);
 }catch(e){smsg(T('err_pfx')+e,'err');}}
-function bar(p){p=Math.max(0,Math.min(100,p));return '<span class=bar><i style=\'width:'+p+'%\'></i></span> '+H(1,p)+'%';}
+// La barre s'arrête à 100 %, pas le nombre : un dépassement doit se voir.
+function bar(p){return '<span class=bar><i style=\'width:'+Math.max(0,Math.min(100,p))+'%\'></i></span> '+H(1,p)+'%';}
 async function updateLoad(){if(!ARB)return;try{const d=await jget('/api/stats');
  const m={},mt={};for(const p of (d.pgns||[])){m[p.pgn]=p.hz;mt[p.pgn]=p.total;}
  // last_msg_age_s : publié par le daemon (horodatage du dernier message reçu).
  // Un débit nul ne dit PAS si la chaîne est morte ou simplement calme ; l'âge, si.
  const age=(d.last_msg_age_s===undefined)?-1:d.last_msg_age_s;
  const dead=(age<0)?T('stale_never'):((age>10)?(T('stale')+' '+H(0,age)+' s'):'');
- $('#arb_load').innerHTML=(dead?'<span class=dead>'+dead+'</span> &nbsp; ':'')+'Bus N2K '+bar(d.bus_load_pct)+' ('+(d.measured?T('measured'):T('estimated'))+') &nbsp; 0183 '+bar(d.out_load_pct)+' &nbsp;<small>'+H(1,d.frames_per_s)+' '+T('frames_s')+' · '+H(1,d.out_sent_per_s)+' '+T('sent_s')+'</small>';
+ $('#arb_load').innerHTML=(dead?'<span class=dead>'+dead+'</span> &nbsp; ':'')+'Bus N2K '+bar(d.bus_load_pct)+' ('+(d.measured?T('measured'):T('estimated'))+') &nbsp; 0183 '+bar(d.out_load_pct)+(d.out_ref_baud?' ('+T('of_baud')(d.out_ref_baud)+')':'')+' &nbsp;<small>'+H(1,d.frames_per_s)+' '+T('frames_s')+' · '+H(1,d.out_sent_per_s)+' '+T('sent_s')+'</small>';
  for(let i=0;i<ARB.units.length;i++){const pg=ARB.units[i].pgn;
   const c=$('#ld'+i);if(c){const hz=m[pg];c.innerHTML=hz?(H(1,hz)+'<small> Hz</small>'):'';}
   const tc=$('#tot'+i);if(tc){const tt=mt[pg];tc.textContent=tt?tt:'';}}

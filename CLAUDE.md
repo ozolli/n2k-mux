@@ -661,7 +661,10 @@ Modules prévus (ordre d'implémentation) :
                 round-trip l'INI entier, aucune perte à l'Enregistrement pour un PGN
                 masqué. Un PGN déjà vu n'est jamais retiré tout seul ; retrait
                 explicite = case Ignorer ou décocher toutes ses sources.
-                Charge totale (bus N2K + 0183) en tête du tableau. Le JS régénère
+                Charge totale (bus N2K + 0183) en tête du tableau ; le
+                0183 y est rapporté à 38400 bauds (STATS_0183_REF_BAUD, publié en
+                `out_ref_baud`), hors AIS : à 4800, la jauge restait à 100 % alors
+                que la sortie TCP n'a pas cette limite. Le JS régénère
                 tout l'INI (arbIni → genIni) et le POST le valide avant écriture.
                 arbIni REPREND de la config lue ce que le tableau ne montre pas
                 (no_n2k, no_0183, talkers, sentences d'un PGN sans ligne) : avant

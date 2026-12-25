@@ -32,7 +32,9 @@
 /* Charge MESURÉE : bits sur le fil d'une trame CAN 2.0B = SOF..EOF (64) + données
  * (8×DLC) + IFS (3). Nominal hors bit-stuffing (qui ajoute ~0-15 % réels). */
 #define STATS_CAN_FRAME_OVERHEAD 67
-#define STATS_0183_REF_BAUD   4800     /* liaison 0183 classique → réf. de charge */
+/* Référence de la jauge 0183 : liaison série rapide (0183-HS). À 4800 bauds, un
+ * bateau équipé affichait toujours 100 %, alors que la sortie est en TCP. */
+#define STATS_0183_REF_BAUD   38400
 
 typedef struct {
     int           pgn;
@@ -106,7 +108,8 @@ int  stats_frames_for(int pgn);
 void stats_summary(const stats_t *s, uint64_t now,
                    double *msg_per_s, double *frames_per_s, double *load_pct);
 
-/* Débits 0183 de la fenêtre (sans reset). Charge = % d'une liaison 4800 bauds. */
+/* Débits 0183 de la fenêtre (sans reset). Charge = % d'une liaison à
+ * STATS_0183_REF_BAUD ; l'AIS, ajouté en aval par n2kd et kplex, n'y est pas. */
 void stats_summary_out(const stats_t *s, uint64_t now,
                        double *sent_per_s, double *bytes_per_s, double *load_pct);
 

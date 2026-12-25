@@ -41,7 +41,7 @@ int main(void)
     /* charge = 25 * 130 / 250000 * 100 = 1.3 % */
     ok("charge ~1.3%", load > 1.29 && load < 1.31);
 
-    /* --- sortie 0183 : phrases + octets + charge (réf. 4800 bauds) --- */
+    /* --- sortie 0183 : phrases + octets + charge (réf. 38400 bauds) --- */
     stats_observe_out(&s, "GLL", 30);   /* 2 s plus tard la fenêtre fait 2 s */
     stats_observe_out(&s, "GLL", 30);
     stats_observe_out(&s, "VTG", 40);
@@ -49,8 +49,8 @@ int main(void)
     stats_summary_out(&s, 3000, &osps, &obps, &oload);
     ok("3 phrases / 2 s = 1.5/s", osps > 1.49 && osps < 1.51);
     ok("100 o / 2 s = 50 o/s", obps > 49.9 && obps < 50.1);
-    /* charge = 50 / (4800/10) * 100 = 10.42 % */
-    ok("charge 0183 ~10.4%", oload > 10.3 && oload < 10.5);
+    /* charge = 50 / (38400/10) * 100 = 1.30 % */
+    ok("charge 0183 ~1.3%", oload > 1.29 && oload < 1.31);
 
     /* --- pagination : 1 rafale GSV de 3 pages → le TYPE n'est compté qu'une
        fois (intervalle = rafale), mais les 3 pages pèsent sur la bande
@@ -71,6 +71,7 @@ int main(void)
     ok("json len > 0", len > 0);
     ok("json bus_load", strstr(buf, "\"bus_load_pct\":") != NULL);
     ok("json out_load", strstr(buf, "\"out_load_pct\":") != NULL);
+    ok("json out_ref_baud", strstr(buf, "\"out_ref_baud\":38400,") != NULL);
     ok("json pgn 129025", strstr(buf, "\"pgn\":129025") != NULL);
     ok("json pgn 126996", strstr(buf, "\"pgn\":126996") != NULL);
     ok("json type GLL", strstr(buf, "\"type\":\"GLL\"") != NULL);
