@@ -71,6 +71,16 @@ static int selftest(void)
         }
     }
 
+    /* Ligne coupée n'importe où : refusée. Entière : acceptée. */
+    const char *whole = "{\"src\":4,\"pgn\":128267,\"fields\":{\"Depth\":12.5}}";
+    for (size_t n = 1; n <= strlen(whole); n++) {
+        char cut[128];
+        snprintf(cut, sizeof cut, "%.*s", (int)n, whole);
+        if (jsonl_parse(cut, &m) != (n == strlen(whole))) {
+            fprintf(stderr, "FAIL: ligne coupée à %zu\n", n); fails++;
+        }
+    }
+
     fprintf(stderr, "\n--- Auto-test typage ---\néchecs : %d\n", fails);
     return fails > 0 ? 1 : 0;
 }
