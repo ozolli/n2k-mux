@@ -141,6 +141,8 @@ static int index_new(const char *text, entry_t *e, int max,
                 snprintf(e[n].sec, sizeof e[n].sec, "%s", cur);
                 snprintf(e[n].key, sizeof e[n].key, "%s", key);
                 cpy_trim(e[n].val, sizeof e[n].val, eq + 1, cm ? cm : le);
+                /* valeur coupée : échec franc, l'appelant écrit le contenu brut */
+                if (strlen(e[n].val) == sizeof e[n].val - 1) return -1;
                 e[n].done = false;
                 n++;
             }

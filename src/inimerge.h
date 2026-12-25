@@ -35,7 +35,7 @@
 #define INIM_MAX_SECTIONS  24
 #define INIM_SEC_LEN       32
 #define INIM_KEY_LEN       64
-#define INIM_VAL_LEN      256
+#define INIM_VAL_LEN      512   /* ≥ ligne utile de config.c : aucune valeur admise n'est coupée */
 
 /*
  * Écrit dans `out` le résultat de la fusion de `new_text` dans `old_text`.
