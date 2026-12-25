@@ -236,6 +236,35 @@ else
   rm -rf "$GD"
 fi
 
+# ---- limiteur [rate] : gigue tolérée, débit moyen tenu ----------------------
+say "== limiteur de débit ([rate]) =="
+if [ ! -x ./n2k-mux ]; then
+  ko "n2k-mux absent (make d'abord)"
+else
+  RD=$(mktemp -d)
+  printf '[sources]\nA = SER_A\n[priority]\n129025 = A\n[rate]\nGLL = 200\n' > "$RD/r.ini"
+  if python3 - "$RD" <<'PYRATE'
+import subprocess, sys, time
+def run(period, n, jit):
+    p = subprocess.Popen(["./n2k-mux", sys.argv[1] + "/r.ini"], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    def tx(s): p.stdin.write((s + "\n").encode()); p.stdin.flush()
+    tx('{"src":10,"pgn":126996,"fields":{"Model Serial Code":"SER_A"}}')
+    t0 = time.monotonic() + 0.1
+    for i in range(n):
+        time.sleep(max(0, t0 + i * period + (jit if i % 2 else -jit) - time.monotonic()))
+        tx('{"src":10,"pgn":129025,"fields":{"Latitude":46.0,"Longitude":-1.0}}')
+    return p.communicate()[0].count(b"GLL")
+same = run(0.200, 20, 0.004)     # source à la cadence limite : tout passe
+fast = run(0.010, 200, 0)        # 2 s à 100 Hz sous 5 Hz : ~11, pas 12 % de plus
+print("cadence limite :", same, "/ 20 ; source rapide :", fast, "(11 attendues)")
+sys.exit(0 if same >= 19 and 9 <= fast <= 11 else 1)
+PYRATE
+  then ok "[rate] : gigue tolérée, débit moyen tenu"
+  else ko "[rate] : phrases perdues ou débit dépassé"; fi
+  rm -rf "$RD"
+fi
+
 # ---- 3 quater. Homme à la mer (127233 + balise AIS-MOB) --------------------
 say "== homme à la mer (MOB) =="
 if [ ! -x ./n2k-sim ]; then

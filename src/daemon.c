@@ -150,6 +150,21 @@ static void sentence_type(const char *s, char out[4])
     out[0] = t[0]; out[1] = t[1]; out[2] = t[2]; out[3] = '\0';
 }
 
+/* Une émission est-elle due ? Si oui, avance l'échéance dans *last.
+ * Deux précautions, sans lesquelles une source à 1 Hz perdait une phrase sur
+ * quatre sous « GLL = 1000 », sa gigue faisant arriver des messages à 995 ms :
+ *   - tolérance de 10 % de l'intervalle ;
+ *   - *last avance d'un intervalle ENTIER quand la source tient la cadence : la
+ *     tolérance ne se cumule pas, le débit moyen reste celui demandé. */
+static bool thr_due(uint64_t *last, int iv_ms, uint64_t now)
+{
+    uint64_t iv = (uint64_t)iv_ms, tol = iv / 10, next = *last + iv;
+    if (*last && now + tol < next)
+        return false;
+    *last = (*last && now < next + tol) ? next : now;
+    return true;
+}
+
 /* Horodatage de dernière émission d'un (PGN, type), créé au besoin. */
 static uint64_t *thr_last(throttle_t *t, int pgn, const char *type)
 {
@@ -189,9 +204,7 @@ static int emit_burst(const map_out_t *out, int pgn, const config_t *cfg,
         if (first) {
             int iv = ty[0] ? config_rate_ms(cfg, ty) : 0;
             uint64_t *last = iv > 0 ? thr_last(thr, pgn, ty) : NULL;
-            seen[k].pass = !(last && now - *last < (uint64_t)iv);
-            if (last && seen[k].pass)
-                *last = now;
+            seen[k].pass = !last || thr_due(last, iv, now);
             memcpy(seen[k].ty, ty, sizeof ty);
             n_seen++;
         }
