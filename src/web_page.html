@@ -346,7 +346,7 @@ function genIni(talker,sources,rules,ignore,rates,no_n2k,no_0183,talkers,sentenc
  if(no_n2k&&no_n2k.length)o+='no_n2k = '+no_n2k.join(', ')+'\n';
  if(no_0183&&no_0183.length)o+='no_0183 = '+no_0183.join(', ')+'\n';
  o+='\n[sources]\n';
- for(const s of (sources||[]))if(s.name)o+=s.name+' = '+(/[;#]|^\s|\s$/.test(s.ident)?'"'+s.ident+'"':s.ident)+'\n';
+ for(const s of (sources||[]))if(s.name)o+=s.name+' = '+(/[;#]|^\s|\s$|^"/.test(s.ident)?'"'+s.ident+'"':s.ident)+'\n';
  o+='\n[priority]\n';
  for(const r of (rules||[])){if(!r.sources||!r.sources.length)continue;const p=(r.mode&&r.mode!=='priority')?r.mode+': ':'';o+=r.pgn+(r.disc?'/'+r.disc:'')+' = '+p+r.sources.join(', ')+'\n';}
  o+='\n[ignore]\n';if(ignore&&ignore.src&&ignore.src.length)o+='src = '+ignore.src.join(', ')+'\n';if(ignore&&ignore.pgn&&ignore.pgn.length)o+='pgn = '+ignore.pgn.join(', ')+'\n';
