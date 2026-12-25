@@ -818,6 +818,14 @@ Relances SANS LIMITE (`StartLimitIntervalSec=0`, 2026-12-22, les trois unités) 
 20 échecs en 600 s étaient atteints en une minute avec RestartSec=3, et l'unité
 restait morte après un adaptateur débranché puis rebranché.
 
+File de kplex : `qsize=128` dans [global] ET sur chaque sortie (2026-12-25). Son
+défaut, 16, déborde sur les rafales du daemon (16 à 24 phrases chaque seconde) et
+il jette les plus ANCIENNES en silence : GLL, VTG, ZDA, GGA perdues jusqu'aux deux
+tiers sur 10110, alors que le daemon et le 2700 sont complets. Regrouper les
+écritures (d5a7553) puis tenir la cadence de [rate] l'avait aggravé. Vérifier la
+sortie de KPLEX, pas seulement celle du daemon. `make test` y passe des rafales
+de 100 phrases avec les deux configs livrées.
+
 Log kplex : kplex.conf.example NE journalise PLUS sur disque par défaut (le bloc
 `[file] .../o3.log`, besoin local polar_doctor/o3nav, est COMMENTÉ). S'il est
 activé sans que /var/log/kplex existe, kplex échoue à l'init et SORT → la chaîne

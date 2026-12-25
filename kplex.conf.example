@@ -10,6 +10,11 @@
 # mode=foreground : kplex est lancé DANS le pipeline (pas de daemon/fork).
 # (kplex n'accepte PAS de commentaire en fin de ligne, seulement en début.)
 mode=foreground
+# qsize : phrases en attente avant que kplex ne jette LES PLUS ANCIENNES, sans un
+# mot. Son défaut, 16, est trop petit : n2k-mux sort une rafale de 16 à 24
+# phrases par seconde, et position, route et heure (en tête) se perdaient
+# jusqu'à deux fois sur trois. À répéter sur CHAQUE sortie, qui a sa file.
+qsize=128
 
 # === Entrées ===
 # Instruments NMEA 0183 produits par n2k-mux (stdin du pipeline).
@@ -33,6 +38,7 @@ retry=5
 mode=server
 port=10110
 direction=out
+qsize=128
 
 # Diffusion UDP sur tout le LAN : DÉSACTIVÉE par défaut (2026-12-14). Chaque
 # phrase partait en broadcast et réveillait tous les appareils du réseau,
@@ -42,6 +48,7 @@ direction=out
 #address=255.255.255.255
 #port=10110
 #direction=out
+#qsize=128
 
 # Log AIS filtré sur disque (OPTIONNEL, désactivé par défaut).
 # Cas d'usage local (ex. polar_doctor) : journaliser le trafic NON-AIS.
@@ -54,3 +61,4 @@ direction=out
 #filename=/var/log/kplex/o3.log
 #append=yes
 #ofilter=-AIVDM:-AIVDO
+#qsize=128

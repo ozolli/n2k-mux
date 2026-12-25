@@ -378,6 +378,49 @@ PYMOB
   rm -rf "$MD"
 fi
 
+# ---- 3 quater bis. kplex : une rafale passe entière -------------------------
+# kplex jette en silence ce qui dépasse sa file (16 phrases par défaut), et le
+# daemon émet des rafales plus grandes. On essaie les configs LIVRÉES, avec
+# d'autres ports.
+say "== kplex : rafales =="
+if ! command -v kplex >/dev/null 2>&1; then
+  say "  (kplex absent : contrôle sauté)"
+else
+  KD=$(mktemp -d); KP=18126
+  for f in kplex.conf.example kplex-sim.conf; do
+    KP=$((KP+1))
+    sed "s/^port=10110/port=$KP/; s/^port=2599/port=1/" "$f" > "$KD/k.conf"
+    if python3 - "$KD/k.conf" "$KP" <<'PYKPLEX'
+import socket, subprocess, sys, time
+N, R = 100, 5
+p = subprocess.Popen(["kplex", "-f", sys.argv[1]], stdin=subprocess.PIPE, bufsize=0)
+for _ in range(50):
+    try: s = socket.create_connection(("127.0.0.1", int(sys.argv[2]))); break
+    except OSError: time.sleep(0.1)
+else: p.kill(); sys.exit("kplex n'écoute pas")
+s.settimeout(1); time.sleep(0.3)
+def line(i):
+    b = "IIXDR,A,%05d,D,ESSAI" % i; x = 0
+    for c in b.encode(): x ^= c
+    return "$%s*%02X\r\n" % (b, x)
+for r in range(R):
+    p.stdin.write("".join(line(r * N + i) for i in range(N)).encode()); time.sleep(0.2)
+got = b""
+try:
+    while got.count(b"\n") < N * R:
+        d = s.recv(65536)
+        if not d: break
+        got += d
+except TimeoutError: pass
+p.kill(); p.wait()
+print("reçues :", got.count(b"\n"), "/", N * R); sys.exit(got.count(b"\n") != N * R)
+PYKPLEX
+    then ok "$f : rafales de 100 phrases sans perte"
+    else ko "$f : phrases perdues dans une rafale"; fi
+  done
+  rm -rf "$KD"
+fi
+
 # ---- 3 quinquies. Chaîne simulée : départ et AIS réel relayé ---------------
 say "== chaîne simulée : départ, AIS réel =="
 if [ -x ./n2k-sim ]; then
