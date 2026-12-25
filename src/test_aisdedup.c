@@ -100,6 +100,31 @@ int main(void)
     expect("priority : em-trak second",   aisdedup_accept(&dp, 129039, A, EMTRAK, 5000), false);
     expect("priority : DataHub le garde", aisdedup_accept(&dp, 129039, A, DH,     5100), true);
 
+    /* Délais par défaut : l'em-trak s'éteint, le DataHub reprend ses cibles en
+     * moins d'une minute (10 min avant, délai de la fiche statique). */
+    aisdedup_t dt;
+    const uint32_t T = 227000444, U = 227000555;
+    aisdedup_init(&dt, &cfg, &reg);
+    expect("panne : em-trak @60 s",   aisdedup_accept(&dt, 129039, T, EMTRAK, 60000), true);
+    expect("panne : DataHub @70 s",   aisdedup_accept(&dt, 129039, T, DH,     70000), false);
+    expect("panne : DataHub @95 s",   aisdedup_accept(&dt, 129039, T, DH,     95000), true);
+
+    /* Récepteur vivant (autres PGN) mais qui n'entend plus la cible : il garde
+     * la main 200 s, le temps d'une position au mouillage, pas davantage. */
+    aisdedup_init(&dt, &cfg, &reg);
+    expect("vivant : em-trak @0",     aisdedup_accept(&dt, 129039, T, EMTRAK, 0), true);
+    for (uint64_t t = 0; t <= 210000; t += 10000) aisdedup_heard(&dt, EMTRAK, t);
+    expect("vivant : DataHub @210 s", aisdedup_accept(&dt, 129039, T, DH, 210000), true);
+    aisdedup_init(&dt, &cfg, &reg);
+    aisdedup_accept(&dt, 129039, T, EMTRAK, 0);
+    aisdedup_heard(&dt, EMTRAK, 179000);
+    expect("vivant : DataHub @180 s", aisdedup_accept(&dt, 129039, T, DH, 180000), false);
+
+    /* La fiche statique d'une source ne bloque pas les positions de l'autre. */
+    aisdedup_init(&dt, &cfg, &reg);
+    aisdedup_accept(&dt, 129809, U, EMTRAK, 1000);
+    expect("statique seule : position DataHub", aisdedup_accept(&dt, 129039, U, DH, 1500), true);
+
     fprintf(stderr, "\n--- Récapitulatif ---\néchecs : %d\n", failures);
     return failures ? 1 : 0;
 }
