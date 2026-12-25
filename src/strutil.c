@@ -31,3 +31,21 @@ void json_escape(char *dst, size_t sz, const char *src)
     }
     dst[o] = '\0';
 }
+
+const char *ini_comment(const char *b, const char *e)
+{
+    const char *p = b;
+    while (p < e && *p != '=' && *p != ';' && *p != '#') p++;
+    if (p < e && *p == '=') {
+        p++;
+        while (p < e && (*p == ' ' || *p == '\t')) p++;
+        if (p < e && *p == '"') {              /* guillemet non refermé : littéral */
+            const char *q = p + 1;
+            while (q < e && *q != '"') q++;
+            if (q < e) p = q + 1;
+        }
+    }
+    for (; p < e; p++)
+        if (*p == ';' || *p == '#') return p;
+    return NULL;
+}

@@ -11,6 +11,7 @@
  */
 
 #include "inimerge.h"
+#include "strutil.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -62,14 +63,6 @@ static const char *line_end(const char *p)
     return e;
 }
 
-/* Position du commentaire dans [b, e), ou NULL. */
-static const char *comment_at(const char *b, const char *e)
-{
-    for (const char *p = b; p < e; p++)
-        if (*p == ';' || *p == '#') return p;
-    return NULL;
-}
-
 /* Ligne de section « [nom] » ? Si oui, remplit sec (canonique). */
 static bool parse_section(const char *b, const char *e, char *sec, size_t secsz)
 {
@@ -87,7 +80,7 @@ static bool parse_section(const char *b, const char *e, char *sec, size_t secsz)
 static bool parse_kv(const char *b, const char *e, char *key, size_t keysz,
                      const char **eq)
 {
-    const char *cm = comment_at(b, e);
+    const char *cm = ini_comment(b, e);
     const char *lim = cm ? cm : e;
     const char *p = b;
     while (p < lim && *p != '=') p++;
@@ -137,7 +130,7 @@ static int index_new(const char *text, entry_t *e, int max,
             const char *eq;
             if (parse_kv(p, le, key, sizeof key, &eq)) {
                 if (n >= max) return -1;
-                const char *cm = comment_at(p, le);
+                const char *cm = ini_comment(p, le);
                 snprintf(e[n].sec, sizeof e[n].sec, "%s", cur);
                 snprintf(e[n].key, sizeof e[n].key, "%s", key);
                 cpy_trim(e[n].val, sizeof e[n].val, eq + 1, cm ? cm : le);
@@ -212,7 +205,7 @@ int ini_merge(const char *old_text, const char *new_text,
                     emit(&o, p, (size_t)(eq - p) + 1);
                     emit_str(&o, " ");
                     emit_str(&o, ents[found].val);
-                    const char *cm = comment_at(p, le);
+                    const char *cm = ini_comment(p, le);
                     if (cm) {
                         /* On remet le commentaire dans SA colonne : la largeur
                          * occupée par l'ancienne valeur est reproduite quand la

@@ -13,6 +13,7 @@ talker = II          ; qtVlm ignore le talker ; II = Integrated Instruments
 no_0183 = 129291     ; VDR (courant) : qtVlm ne la reconnaît pas et logue une erreur
 
 [sources]
+# Série contenant « ; » ou « # » : l'écrire entre guillemets, X = "AB#12".
 # nom logique = Model Serial Code (cascade Unique Number si pas de serial)
 # >>> à compléter avec les vrais codes (cf. ./test_registry) <<<
 SCX    = A_REMPLIR_SCX       ; Furuno SCX-20 (cap/attitude/position)

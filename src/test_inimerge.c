@@ -142,6 +142,11 @@ int main(void)
     chk("longue liste : relue", config_parse_string(&c, out3) && c.n_no_n2k == 40 &&
         c.no_n2k_pgn[39] == 129039);
 
+    /* 10. série avec « # » entre guillemets : fusionnée entière, commentaire gardé */
+    chk("guillemets : fusion", ini_merge("[sources]\nX = \"A#1\"  ; note\n",
+        "[sources]\nX = \"B#2;3\"\n", out3, sizeof out3) > 0);
+    chk_has("guillemets : valeur et commentaire", out3, "X = \"B#2;3\"  ; note");
+
     printf("\n--- Récapitulatif ---\néchecs : %d\n", fails);
     return fails ? 1 : 0;
 }

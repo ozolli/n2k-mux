@@ -21,4 +21,9 @@ void str_copy(char *dst, size_t sz, const char *src);
  * viennent d'appareils tiers (Model ID du PGN 126996). */
 void json_escape(char *dst, size_t sz, const char *src);
 
+/* Début du commentaire (« ; » ou « # ») d'une ligne INI [b, e), ou NULL. Une
+ * valeur entre guillemets peut contenir ces caractères : X = "AB#12". Commun au
+ * parser (config) et à la fusion (inimerge), qui doivent lire pareil. */
+const char *ini_comment(const char *b, const char *e);
+
 #endif /* N2KMUX_STRUTIL_H */

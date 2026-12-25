@@ -946,7 +946,7 @@ no_0183 = 130842, 129291, 129999
 
 [sources]
 SCX = S1
-MAD = M1
+MAD = "M#1;2"
 
 [priority]
 129025 = SCX, MAD
