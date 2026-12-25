@@ -82,7 +82,7 @@ typedef struct {
  * Parse une ligne JSON dans `out`.
  * `line` n'a pas besoin d'être terminée par '\n' (toléré).
  * Retourne true si la ligne a été parsée (même partiellement et utilement),
- * false si la ligne est vide ou inexploitable.
+ * false si la ligne est vide, inexploitable ou COUPÉE (objet non refermé).
  * `out` est entièrement réinitialisé à chaque appel.
  */
 bool jsonl_parse(const char *line, jsonl_msg_t *out);

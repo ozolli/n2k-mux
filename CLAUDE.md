@@ -424,7 +424,9 @@ JSON parser. Key design constraints to preserve when modifying it:
   (`skip_junk`): a stray `]` or `}` where a key was expected made the parser spin
   forever — daemon alive, 100 % CPU, never restarted by systemd (found by fuzzing
   on 2026-12-14, regression test in `make test`). Only the header scalars are
-  reset per line; fields beyond `n_fields`/`n_list` are stale and never read. A line is considered useful (returns `true`) only if it
+  reset per line; fields beyond `n_fields`/`n_list` are stale and never read. A line whose top-level object is never
+  closed (truncated upstream) is rejected: its last number may be cut too.
+  A line is considered useful (returns `true`) only if it
   has a `pgn` or is the canboat header line (`{"version":...}`, flagged
   `is_header`).
 - **Field value typing.** Each field is typed as `JSONL_NUM`, `JSONL_STR`,

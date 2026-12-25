@@ -230,7 +230,7 @@ static const char *parse_object(const char *p, jsonl_field_t *f, int cap, int *n
         }
         if (!p) return NULL;
     }
-    return p;           /* objet non terminé : on garde ce qui a été lu */
+    return p;           /* objet non terminé : ligne refusée par jsonl_parse */
 }
 
 /* Parse un tableau "list":[{..},{..}]. p pointe sur le '[' ouvrant. */
@@ -278,10 +278,11 @@ bool jsonl_parse(const char *line, jsonl_msg_t *out)
     if (*p != '{')
         return false;          /* pas un objet JSON */
     p++;
+    bool closed = false;
 
     while (*p) {
         p = skip_ws(p);
-        if (*p == '}') break;
+        if (*p == '}') { closed = true; break; }
         if (*p == ',') { p++; continue; }
         if (*p != '"') { if (!(p = skip_junk(p))) return false; continue; }
 
@@ -309,6 +310,12 @@ bool jsonl_parse(const char *line, jsonl_msg_t *out)
         }
         if (!p) return false;
     }
+
+    /* Objet jamais refermé : ligne COUPÉE (amont mort en pleine écriture). Son
+     * dernier nombre peut l'être aussi, « 12.5 » lu « 1 » : une profondeur ou
+     * une position fausse serait sortie avec un checksum valide. */
+    if (!closed)
+        return false;
 
     /* Une ligne utile a soit un pgn, soit c'est l'en-tête version. */
     return out->is_header || out->has_pgn;

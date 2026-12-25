@@ -47,6 +47,8 @@ for t in $UNITS; do
   fi
 done
 
+run_case "test_jsonl --selftest" ./test_jsonl --selftest
+
 # ---- 2. non-régression du parser sur les captures -------------------------
 say "== captures (samples/*.jsonl) =="
 if [ ! -x ./test_jsonl ]; then
