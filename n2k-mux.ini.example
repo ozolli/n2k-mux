@@ -76,7 +76,8 @@ pgn = 262161, 262656                   ; Actisense Operating mode / CANboat Star
 
 [rate]
 # Limite de débit de la sortie 0183, par type de phrase : intervalle MINIMUM
-# en millisecondes entre deux émissions (0 ou absent = pas de limite).
+# en millisecondes entre deux émissions (0 ou absent = pas de limite). Tolérance
+# de 10 % pour absorber la gigue ; le débit moyen reste celui demandé.
 # Utile pour des liaisons lentes (qtVlm/tablettes) ou des PGN très bavards.
 # Une rafale multi-phrases (ex. pages GSV) passe en entier d'un coup.
 GLL = 1000                             ; position : 1/s max

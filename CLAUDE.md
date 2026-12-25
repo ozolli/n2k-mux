@@ -488,7 +488,8 @@ Modules prévus (ordre d'implémentation) :
                 [FAIT, testeur ./test_config : 0 échec]
                 sections [output] talker, [sources] nom→identité,
                 [priority] "pgn[/discriminant] = [mode:] liste", [ignore] src/pgn,
-                [rate] "type_phrase = intervalle_min_ms" (throttle sortie 0183).
+                [rate] "type_phrase = intervalle_min_ms" (throttle sortie 0183,
+                tolérance 10 % pour la gigue, débit moyen tenu : thr_due).
                 modes : priority (défaut) | min (profondeur) | max (loch) | fusion (AIS).
                 config_mode_effective(pgn, mode) : min ne vaut que pour 128267, max
                 que pour 128275, fusion que pour l'AIS (config_pgn_is_ais, liste
