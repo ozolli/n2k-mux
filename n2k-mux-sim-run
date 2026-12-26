@@ -6,8 +6,8 @@
 # contrôle que l'interface web écrit (onglet Simulateur).
 #
 #   n2k-sim --control $SIMCTL --state $RUN/sim.state --actisense-out n2k.fifo
-#     ├→ n2k.fifo → ydraw-bridge (N2K YDRAW → TCP 2700, qtVlm en N2K)  [si installé]
-#     └→ tee ais.fifo ─┬→ n2k-mux conf (instruments) → out0183.fifo → kplex (10110)
+#     ├→ n2k.fifo → ydraw-bridge --drop losers.txt (N2K YDRAW → TCP 2700)  [si installé]
+#     └→ tee ais.fifo ─┬→ n2k-mux conf --losers losers.txt → out0183.fifo → kplex (10110)
 #                      └→ n2k-mux --ais-json conf ─→ n2kd.fifo → n2kd (AIS → 2599)
 #
 #   AIS RÉEL du bus (DataHub du banc), si $CANIF existe — cf. plus bas :
@@ -49,6 +49,7 @@ SIMSTATE="$RUN/sim.state"    # état DÉDUIT publié par le simulateur (UI web)
 AISFIFO="$RUN/ais.fifo"      # copie du flux simulé → branche AIS
 N2KDFIFO="$RUN/n2kd.fifo"    # AIS filtré (simulé + réel) → n2kd
 OUTFIFO="$RUN/out0183.fifo"  # 0183 du n2k-mux principal → kplex
+LOSERS="$RUN/losers.txt"     # trames N2K à jeter : n2k-mux principal → ydraw-bridge
 mkfifo -m 0600 "$AISFIFO" "$OUTFIFO" "$N2KDFIFO" 2>/dev/null || true
 
 # Pas de création du fichier de pilotage ici : l'unité protège /etc en lecture
@@ -62,13 +63,17 @@ PIDS=()
 # socketcan, pour que qtVlm garde sa source N2K quand on bascule sur le
 # simulateur. Active si ydraw-bridge est installé. Lancé AVANT le simulateur :
 # l'ouverture du FIFO en lecture attend l'écrivain, et réciproquement.
+# --drop : perdants, PGN décochés en N2K et « Ignorer » s'appliquent au 2700
+# comme en réel. Avant, le 2700 simulé sortait tout, quel que soit le réglage.
+# Le filtre porte sur l'ADRESSE : une source ignorée ici l'est aussi pour l'AIS
+# réel relayé, si un émetteur du bus a la même (2, 4, 5, 20, 21, 30).
 YDRAW="${YDRAW:-/usr/local/bin/ydraw-bridge}"
 YDRAW_PORT="${YDRAW_PORT:-2700}"
 N2KFIFO="$RUN/n2k.fifo"
 ACT_OPT=()
 if [ -x "$YDRAW" ]; then
   mkfifo -m 0600 "$N2KFIFO" 2>/dev/null || true
-  "$YDRAW" --port "$YDRAW_PORT" < "$N2KFIFO" &
+  "$YDRAW" --port "$YDRAW_PORT" --drop "$LOSERS" < "$N2KFIFO" &
   PIDS+=($!)
   ACT_OPT=(--actisense-out "$N2KFIFO")
 fi
@@ -145,7 +150,7 @@ fi
   | tee --output-error=exit "$AISFIFO" \
   | "$N2KMUX" "$SIMCONF" \
         --sources "$RUN/sources.json" --stats "$RUN/stats.json" \
-        --busmap "$RUN/busmap.json" --sources-interval 2 \
+        --busmap "$RUN/busmap.json" --losers "$LOSERS" --sources-interval 2 \
   > "$OUTFIFO" &
 PIDS+=($!)
 

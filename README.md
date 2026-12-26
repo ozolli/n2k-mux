@@ -332,7 +332,9 @@ sentences** (checkboxes — which sentences are emitted for this PGN), minimum
 **interval** (ms), **Sources** seen (checked = selected, ◀▶ = priority order),
 **Total recv** and **Hz**. The **load** (N2K bus measured/estimated + 0183 stream)
 is at the top of the table. The **ignore** checkbox under a PGN removes it
-completely. Hover the headers for help tooltips.
+completely, from the 0183 **and** from the arbitrated N2K (vcan0, port 2700); so does
+**Ignore** on a source. Exception: the 0183 AIS (`--ais-json` branch) does not read
+`[ignore]`. Hover the headers for help tooltips.
 
 **Live reload.** "Save" applies the new config **without a restart**: the file is
 validated, written, then the daemon receives `SIGHUP` and re-reads its config (if
@@ -517,7 +519,7 @@ n2k-mux [config.ini] [--tx PATH | --tx-can IFACE] [--src-addr N] [--tx-interval 
 | `--src-addr N` | source address of the socketcan ISO Requests (default 0) |
 | `--sources PATH` | publishes the devices seen as JSON (web UI) |
 | `--stats PATH` | publishes per-PGN rate + bus load (measured if socketcan) |
-| `--losers PATH` | publishes the arbitration `(pgn src)` losers (for `n2k-filter`) |
+| `--losers PATH` | publishes the N2K frames to drop: `(pgn src)` losers, PGNs with N2K off, `[ignore]` (for `n2k-filter` and `ydraw-bridge`) |
 | `--no-0183` | disables the 0183 output (arbitration only) |
 | `--ais-json` | AIS filter mode (deduplicated JSON→JSON) in front of `n2kd` |
 | `-v` | logs the decisions + a summary on stderr |
@@ -528,8 +530,16 @@ n2k-mux [config.ini] [--tx PATH | --tx-can IFACE] [--src-addr N] [--tx-interval 
 n2k-filter [--in IFACE] [--out IFACE] [--drop FILE] [--ydraw-port N] [-v]
 ```
 `--in` real bus (def. can0), `--out` arbitrated bus (def. vcan0), `--drop` the
-losers list published by `n2k-mux --losers`, `--ydraw-port` also serves the
+drop list published by `n2k-mux --losers`, `--ydraw-port` also serves the
 arbitrated stream as YDRAW/TCP (network qtVlm).
+
+**`ydraw-bridge`** (actisense text on stdin → YDRAW/TCP):
+
+```
+ydraw-bridge [--port N] [--drop FILE]
+```
+`--drop` applies the same drop list; the simulated chain uses it, so its port 2700
+follows the Sources and Arbitration tabs. Without it (NGX-1 chain) everything passes.
 
 **`n2k-mux-web`** (web UI):
 
@@ -603,7 +613,7 @@ make debug    # rebuilds with sanitizers (UB + memory) and reruns the suite
 
 `make test` runs, in order: each module's harness (`test_jsonl`, `test_registry`,
 `test_nmea0183`, `test_config`, `test_arbiter`, `test_mapper`, `test_aisdedup`,
-`test_sources`, `test_stats`, `test_netout`, `test_ydraw`, `test_inimerge`,
+`test_sources`, `test_stats`, `test_netout`, `test_droplist`, `test_ydraw`, `test_inimerge`,
 `test_polar`); the parser on **every capture in `samples/*.jsonl`**; an end-to-end
 `n2k-sim | n2k-mux` checking the **checksum of every sentence**; then the simulator
 (derived values, random wind, polar, N2K frames, cadence) and the web API (simulator

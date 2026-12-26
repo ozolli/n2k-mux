@@ -14,7 +14,8 @@ de commentaires, utilisé par l'UI web), `atomicfile` (`file_replace` : écritur
 temporaire + rename, partagée par le daemon, l'UI web et le simulateur ; le
 répertoire parent n'est créé que s'il manque), `linereader` (lecture de lignes
 sans stdio : sait qu'aucune ligne n'attend, utilisé par n2k-mux et
-ydraw-bridge), `polar` (polaires qtVlm + interpolation,
+ydraw-bridge), `droplist` (trames N2K à jeter publiées par `--losers`, lue par
+n2k-filter et ydraw-bridge ; testeur ./test_droplist), `polar` (polaires qtVlm + interpolation,
 utilisé par le simulateur et l'UI web) `netout`/`ydraw` (flux N2K réseau) et `strutil` (copie bornée et
 échappement JSON, communs à tous). The final binary `n2k-mux` runs the full
 pipeline and is validated live on the bench. Each module ships its own test
@@ -318,7 +319,10 @@ CONFIG D'ARBITRAGE PROPRE : la chaîne simulée tourne avec `SIMCONF`
 appareils réels : les identités simulées (SCX20-SIM, MAD-SIM…) y étaient
 « non configurées », et la chaîne ne sortait AUCUNE phrase d'instrument sur
 10110, seulement l'AIS (défaut constaté le 2026-09-13 ; le port 2700 marchait,
-ydraw-bridge n'arbitrant pas). ÉTANCHÉITÉ (2026-12-25, à la demande : aucun
+ydraw-bridge n'arbitrant pas alors ; depuis le 2026-12-26 il lit losers.txt
+(--drop), et Ignorer / N2K décoché coupent aussi le 2700 simulé. Le filtre porte sur
+l'adresse, donc aussi sur un émetteur AIS réel qui aurait celle d'une source simulée
+ignorée). ÉTANCHÉITÉ (2026-12-25, à la demande : aucun
 réglage fait en simulé ne doit toucher un réglage réel) : tant que la chaîne
 simulée tourne (`sim_running`), l'UI lit et écrit SA config (`--sim-config`,
 SIMCONF), avec un bandeau dans Sources et Arbitrage. /api/rules publie `chain`
@@ -844,7 +848,8 @@ tombe (c'était la cause de la panne « zéro trames » du 2026-06-25). Les unit
 portent donc `LogsDirectory=kplex` → /var/log/kplex existe toujours, décommenter
 le bloc suffit (pas de mkdir manuel).
 
-Branche N2K (ydraw-bridge) : OPTIONNELLE dans n2k-mux-run (active si le binaire
+Branche N2K (ydraw-bridge) : NON arbitrée ici (pas de --drop : Ignorer et N2K
+décoché n'y agissent pas) et OPTIONNELLE dans n2k-mux-run (active si le binaire
 $YDRAW = /usr/local/bin/ydraw-bridge existe). Elle tape les trames BRUTES actisense
 (via ydraw.fifo, AVANT analyzer) et les sert en YDRAW/TCP. **Port 2700** par défaut
 ($YDRAW_PORT) car n2kd réquisitionne 2597-2602 (2600 inclus → collision sinon).
@@ -882,7 +887,12 @@ retenues** sur vcan0 + YDRAW/TCP, SANS ré-encodage (recopie de la struct can_fr
 La liste est réécrite DÈS qu'un verdict change (au plus toutes les 100 ms) et
 relue par n2k-filter toutes les 200 ms : à la période de 5 s, le secours restait
 filtré plusieurs secondes de plus sur le N2K que sur le 0183.
-Perdant = rejet PRIORITÉ ou HORS-RÈGLE ; tout le reste passe (fail-open). Le verdict
+Perdant = rejet PRIORITÉ ou HORS-RÈGLE ; tout le reste passe (fail-open), SAUF ce
+que la config coupe : `no_n2k` et `[ignore] pgn` (ligne « pgn -1 »), `[ignore] src`
+(ligne « -1 src »). Ces lignes viennent de la CONFIG, pas des messages vus : coupure
+immédiate, PGN non décodés compris. Avant le 2026-12-26, une source ignorée n'étant
+pas « perdante », elle disparaissait du 0183 mais passait sur vcan0 et le 2700.
+Limite : la branche --ais-json ne lit pas [ignore] (l'AIS ignoré reste en 0183). Le verdict
 est tenu par (pgn, src, discriminant) mais publié par (pgn, src), seul visible dans
 l'ID CAN : un (pgn, src) n'est perdant que si TOUS ses discriminants récents le sont.
 Avant, une source gagnante pour « Apparent » et perdante pour « True » basculait à

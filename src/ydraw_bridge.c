@@ -2,7 +2,7 @@
 /* Copyright 2026 Olivier Zolli */
 
 /*
- * ydraw_bridge.c — Pont de TEST canboat/actisense → YDRAW → TCP.
+ * ydraw_bridge.c — Pont canboat/actisense → YDRAW → TCP.
  *
  * Lit le format texte de `actisense-serial` sur stdin :
  *     <timestamp>,prio,pgn,src,dst,len,b0,b1,...   (octets en hex)
@@ -16,7 +16,9 @@
  * GNSS 129029…) sont RE-FRAGMENTÉS en trames CAN fast-packet (le message qu'on
  * lit ici est déjà réassemblé par actisense ; qtVlm le réassemble à nouveau). Le
  * vrai chemin socketcan, lui, recevra les trames brutes sans re-fragmenter.
- * Aucun arbitrage ici : c'est un test de format/transport, pas le daemon.
+ * Aucun arbitrage ici. --drop FICHIER applique celui de n2k-mux (--losers) comme
+ * le fait n2k-filter : perdants, PGN coupés et sources ignorées ne sortent pas.
+ * C'est le cas de la chaîne simulée ; sans --drop, tout passe.
  *
  * Câblage typique (tee la sortie actisense-serial sans perturber le pipeline) :
  *   actisense-serial -s 230400 /dev/ttyNGX1 < tx.fifo \
@@ -25,6 +27,7 @@
  */
 
 #include "ydraw.h"
+#include "droplist.h"
 #include "netout.h"
 #include "linereader.h"
 
@@ -33,6 +36,7 @@
 #include <string.h>
 #include <signal.h>
 #include <errno.h>
+#include <time.h>
 #include <unistd.h>
 
 /* Taille max d'un message N2K fast-packet réassemblé (octets de données). */
@@ -84,6 +88,13 @@ static int parse_actisense(const char *line, int *prio, int *pgn, int *src,
     return 1;
 }
 
+static uint64_t now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+}
+
 /* Trames d'UNE lecture, regroupées pour un seul envoi par client. */
 typedef struct {
     char          b[8192];
@@ -105,11 +116,15 @@ static void batch_send(netout_t *no, batch_t *bt, unsigned long *n_frames)
 int main(int argc, char **argv)
 {
     int port = 2600;
+    const char *drop_path = NULL;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--port") == 0 && i + 1 < argc)
             port = atoi(argv[++i]);
+        else if (strcmp(argv[i], "--drop") == 0 && i + 1 < argc)
+            drop_path = argv[++i];
         else {
-            fprintf(stderr, "usage : %s [--port N]  (lit le format actisense sur stdin)\n", argv[0]);
+            fprintf(stderr, "usage : %s [--port N] [--drop FICHIER]  (lit le format actisense sur stdin)\n"
+                            "  --drop : trames à jeter (pgn src) publiées par n2k-mux --losers\n", argv[0]);
             return 2;
         }
     }
@@ -129,9 +144,12 @@ int main(int argc, char **argv)
      * le lot part dès que l'entrée est épuisée, AVANT d'attendre la suite. */
     static linereader_t lr;          /* 64 Ko : statique */
     batch_t bt = { .n = 0 };
-    unsigned long n_in = 0, n_frames = 0;
+    static droplist_t drop;
+    droplist_init(&drop, drop_path);
+    unsigned long n_in = 0, n_drop = 0, n_frames = 0;
     int seq = 0;                     /* compteur de séquence fast-packet (0..7) */
     for (;;) {
+        droplist_poll(&drop, now_ms());   /* une fois par lecture suffit */
         char *line;
         while ((line = lr_line(&lr)) != NULL) {
             int prio, pgn, src, dst, len;
@@ -139,6 +157,10 @@ int main(int argc, char **argv)
             if (!parse_actisense(line, &prio, &pgn, &src, &dst, data, &len))
                 continue;
             n_in++;
+            if (droplist_has(&drop, pgn, src)) {
+                n_drop++;
+                continue;
+            }
             uint32_t id  = ydraw_encode_id(prio, pgn, src, dst);
             uint32_t tod = ydraw_tod_ms_now();
             /* single-frame : une trame ; fast-packet : re-fragmentation */
@@ -166,6 +188,7 @@ int main(int argc, char **argv)
     }
 
     netout_close(&no);
-    fprintf(stderr, "ydraw-bridge : %lu messages lus, %lu trames YDRAW diffusées.\n", n_in, n_frames);
+    fprintf(stderr, "ydraw-bridge : %lu messages lus, %lu jetés, %lu trames YDRAW diffusées.\n",
+            n_in, n_drop, n_frames);
     return 0;
 }

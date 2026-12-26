@@ -37,8 +37,8 @@ run_case() {                      # run_case <nom> <commande...>
 # ---- 1. testeurs unitaires ------------------------------------------------
 say "== testeurs unitaires =="
 UNITS="test_registry test_nmea0183 test_config test_arbiter test_mapper
-       test_aisdedup test_sources test_stats test_netout test_linereader test_ydraw
-       test_inimerge test_polar test_sha256"
+       test_aisdedup test_sources test_stats test_netout test_linereader test_droplist
+       test_ydraw test_inimerge test_polar test_sha256"
 for t in $UNITS; do
   if [ -x "./$t" ]; then
     run_case "$t" "./$t"
@@ -169,6 +169,14 @@ else
   got=$(grep -v '^#' "$LD/losers.txt" 2>/dev/null | sort | tr '\n' ' ')
   if [ "$got" = "129025 11 " ]; then ok "perdants : discriminants gagnants non jetés"
   else ko "perdants attendus « 129025 11 », obtenu « $got »"; fi
+  # [ignore] coupe aussi le N2K : source entière (-1 src), PGN entier (pgn -1).
+  # Publié depuis la config : la liste est complète sans qu'un message arrive.
+  printf '[output]\nno_n2k = 130306\n[ignore]\nsrc = 0, 7\npgn = 129029\n' > "$LD/ig.ini"
+  ./n2k-mux "$LD/ig.ini" --losers "$LD/ig.txt" </dev/null >/dev/null 2>&1
+  got=$(grep -v '^#' "$LD/ig.txt" 2>/dev/null | sort | tr '\n' '|')
+  want=$(printf '%s\n' '-1 0' '-1 7' '129029 -1' '130306 -1' | sort | tr '\n' '|')
+  if [ "$got" = "$want" ]; then ok "perdants : sources et PGN ignorés publiés"
+  else ko "perdants attendus « $want », obtenu « $got »"; fi
   # Bascule vers le secours : A se tait, B devient gagnante. La liste doit
   # changer AUSSITÔT, sans attendre la période de publication (5 s), sinon
   # n2k-filter jette les trames de la seule source restante.
@@ -432,6 +440,76 @@ if [ -x ./n2k-sim ]; then
 fi
 if bash -n n2k-mux-sim-run; then ok "n2k-mux-sim-run : syntaxe"
 else ko "n2k-mux-sim-run : erreur de syntaxe"; fi
+# Le VRAI script, n2kd et kplex remplacés par des puits : « Ignorer » et « N2K »
+# décoché doivent agir sur le port YDRAW, à chaud, comme en réel. Avant, le 2700
+# simulé sortait tout, quel que soit le réglage.
+if [ -x ./n2k-sim ] && [ -x ./n2k-mux ] && [ -x ./ydraw-bridge ]; then
+  CD=$(mktemp -d)
+  printf '#!/bin/sh\nexec cat > /dev/null\n' > "$CD/puits"; chmod +x "$CD/puits"
+  if python3 - "$CD" <<'PYCHAIN'
+import os, signal, socket, subprocess, sys, time
+d = sys.argv[1]
+base = open("n2k-sim.ini").read()
+ini = d + "/sim.ini"
+def conf(extra):
+    with open(ini + ".tmp", "w") as f: f.write(base + "\n" + extra)
+    os.rename(ini + ".tmp", ini)
+conf("")
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+env = dict(os.environ, SIMCONF=ini, KPLEX_CONF="/dev/null", N2KSIM="./n2k-sim",
+           N2KMUX="./n2k-mux", N2KD=d + "/puits", KPLEX=d + "/puits", REAL_AIS="0",
+           YDRAW="./ydraw-bridge", YDRAW_PORT=str(port), RUNTIME_DIRECTORY=d,
+           SIMCTL=d + "/sim.ctl")
+# Groupe de processus à part : signaux et arrêt ne visent que cette chaîne.
+p = subprocess.Popen(["bash", "./n2k-mux-sim-run"], env=env, start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def seen(sec):
+    """(pgn, src) sortis sur le port YDRAW pendant sec secondes."""
+    end = time.time() + sec; buf = b""
+    while time.time() < end:
+        try: b = c.recv(65536)
+        except socket.timeout: continue
+        if not b: break
+        buf += b
+    out = set()
+    for l in buf.split(b"\r\n")[1:-1]:
+        i = int(l.split()[2], 16); pf = i >> 16 & 255
+        out.add(((i >> 24 & 3) << 16 | pf << 8 | (i >> 8 & 255 if pf >= 240 else 0), i & 255))
+    return {x for x in out if x[0] != 129540}   # toutes les 5 s : hors fenêtre
+def reload(extra):
+    conf(extra)
+    subprocess.run(["pkill", "-HUP", "-x", "-g", str(p.pid), "n2k-mux"], check=True)
+    seen(0.6)                       # relecture : 200 ms au plus de chaque côté
+    return seen(2.3)                # couvre les PGN émis toutes les 2 s
+GPS = {129025, 129026, 129029, 129539}
+bad = []
+def want(cond, what):
+    if not cond: bad.append(what)
+try:
+    for _ in range(50):
+        try: c = socket.create_connection(("127.0.0.1", port), 1); break
+        except OSError: time.sleep(0.1)
+    c.settimeout(0.1)
+    seen(0.6)
+    a = seen(2.3); pg = {x[0] for x in a}
+    want(GPS <= pg and {127250, 130306, 130311, 128267} <= pg, "config livrée : %s" % sorted(a))
+    b = reload("[ignore]\npgn = 129025, 129026, 129029, 129539\n")
+    want(b == {x for x in a if x[0] not in GPS}, "PGN ignorés : %s" % sorted(b))
+    b = reload("[ignore]\nsrc = 4\n")
+    want(b == {x for x in a if x[1] != 4}, "source ignorée : %s" % sorted(b))
+    b = reload("[output]\nno_n2k = 130306\n")
+    want(b == {x for x in a if x[0] != 130306}, "N2K décoché : %s" % sorted(b))
+    want(reload("") == a, "réglages retirés : tout ne revient pas")
+finally:
+    os.killpg(p.pid, signal.SIGTERM); p.wait()
+print("\n".join(bad))
+sys.exit(1 if bad else 0)
+PYCHAIN
+  then ok "chaîne simulée : Ignorer et N2K décoché coupent le port YDRAW à chaud"
+  else ko "chaîne simulée : le port YDRAW ne suit pas les réglages"; fi
+  rm -rf "$CD"
+else ko "n2k-sim, n2k-mux ou ydraw-bridge absent (make d'abord)"; fi
 # La branche AIS réelle filtre les trames brutes par PGN (côté 2700) : sa liste
 # doit être EXACTEMENT celle de config_pgn_is_ais, sinon un PGN AIS passerait
 # en 0183 et pas en N2K (ou l'inverse).

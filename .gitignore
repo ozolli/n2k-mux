@@ -19,6 +19,7 @@ build/
 /test_stats
 /test_netout
 /test_linereader
+/test_droplist
 /test_ydraw
 /test_inimerge
 /test_polar

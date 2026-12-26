@@ -50,13 +50,16 @@ ATOMIC_OBJ   := $(BUILD)/atomicfile.o
 # Lecture de lignes sans stdio (n2k-mux, ydraw-bridge)
 LINEREADER_OBJ := $(BUILD)/linereader.o
 
+# droplist : trames N2K à jeter, publiées par n2k-mux (n2k-filter, ydraw-bridge)
+DROPLIST_OBJ := $(BUILD)/droplist.o
+
 DAEMON_OBJ   := $(BUILD)/daemon.o
 
 # Tous les objets du pipeline (hors testeurs)
 CORE_OBJ := $(JSONL_OBJ) $(REGISTRY_OBJ) $(CONFIG_OBJ) $(ARBITER_OBJ) $(NMEA_OBJ) $(MAPPER_OBJ) $(AISDEDUP_OBJ) $(SOURCES_OBJ) $(STATS_OBJ) $(ATOMIC_OBJ) $(STRUTIL_OBJ)
 
 .PHONY: all clean install uninstall test debug
-all: n2k-mux n2k-mux-web n2k-sim n2k-filter ydraw-bridge test_jsonl test_registry test_nmea0183 test_config test_arbiter test_mapper test_aisdedup test_sources test_stats test_netout test_linereader test_ydraw test_inimerge test_polar test_sha256
+all: n2k-mux n2k-mux-web n2k-sim n2k-filter ydraw-bridge test_jsonl test_registry test_nmea0183 test_config test_arbiter test_mapper test_aisdedup test_sources test_stats test_netout test_linereader test_droplist test_ydraw test_inimerge test_polar test_sha256
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -122,6 +125,10 @@ test_netout: $(NETOUT_OBJ) $(BUILD)/test_netout.o
 test_linereader: $(LINEREADER_OBJ) $(BUILD)/test_linereader.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
+# --- Module droplist (trames N2K à jeter) + son testeur ---
+test_droplist: $(DROPLIST_OBJ) $(BUILD)/test_droplist.o
+	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
+
 # --- Module ydraw (formateur YDRAW pour le N2K réseau) + son testeur ---
 test_ydraw: $(YDRAW_OBJ) $(BUILD)/test_ydraw.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
@@ -147,7 +154,7 @@ n2k-mux-web: $(CONFIG_OBJ) $(INIMERGE_OBJ) $(POLAR_OBJ) $(SHA256_OBJ) $(ATOMIC_O
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS) -lm
 
 # --- Outil de test : pont canboat/actisense → YDRAW → TCP (pour qtVlm N2K) ---
-ydraw-bridge: $(YDRAW_OBJ) $(NETOUT_OBJ) $(LINEREADER_OBJ) $(BUILD)/ydraw_bridge.o
+ydraw-bridge: $(YDRAW_OBJ) $(NETOUT_OBJ) $(LINEREADER_OBJ) $(DROPLIST_OBJ) $(BUILD)/ydraw_bridge.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 # --- Outil de test : simulateur de flux N2K (JSON-lines) pour tous les PGN ---
@@ -155,7 +162,7 @@ n2k-sim: $(BUILD)/simulator.o $(POLAR_OBJ) $(ATOMIC_OBJ)
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS) -lm
 
 # --- Filtre N2K→N2K socketcan (frame-passthrough can0 → vcan0 + YDRAW/TCP) ---
-n2k-filter: $(BUILD)/canfilter.o $(BUILD)/cansock.o $(YDRAW_OBJ) $(NETOUT_OBJ)
+n2k-filter: $(BUILD)/canfilter.o $(BUILD)/cansock.o $(YDRAW_OBJ) $(NETOUT_OBJ) $(DROPLIST_OBJ)
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
 # --- Tests : tous les testeurs + captures de samples/ + bout-en-bout ---------
@@ -226,7 +233,7 @@ uninstall:
 	rm -f $(DESTDIR)/etc/n2k-mux/kplex.conf.example
 
 clean:
-	rm -rf $(BUILD) n2k-mux n2k-mux-web n2k-sim n2k-filter ydraw-bridge test_jsonl test_registry test_nmea0183 test_config test_arbiter test_mapper test_aisdedup test_sources test_stats test_netout test_linereader test_ydraw test_inimerge test_polar test_sha256
+	rm -rf $(BUILD) n2k-mux n2k-mux-web n2k-sim n2k-filter ydraw-bridge test_jsonl test_registry test_nmea0183 test_config test_arbiter test_mapper test_aisdedup test_sources test_stats test_netout test_linereader test_droplist test_ydraw test_inimerge test_polar test_sha256
 
 # Dépendances d'en-têtes générées par -MMD (recompile si un .h change).
 -include $(wildcard $(BUILD)/*.d)

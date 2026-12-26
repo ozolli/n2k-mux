@@ -10,8 +10,8 @@
  * recopie la struct can_frame telle quelle (pas de décodage→ré-encodage canboat).
  *
  * La DÉCISION (qui gagne pour chaque PGN) est calculée ailleurs (n2k-mux, couche
- * canboat), qui publie la liste des PERDANTS dans un fichier (--drop), relu ici à
- * chaud. Sans --drop : simple miroir de l'entrée vers la sortie.
+ * canboat), qui publie la liste des trames À JETER (perdants, PGN coupés, sources
+ * ignorées) dans un fichier (--drop), relu ici à chaud (droplist). Sans --drop : simple miroir de l'entrée vers la sortie.
  *
  * PGN et adresse source se lisent dans l'ID CAN 29 bits de CHAQUE trame (même les
  * fragments fast-packet), donc le filtrage est trame par trame, sans réassemblage :
@@ -29,71 +29,24 @@
 #include <errno.h>
 #include <signal.h>
 #include <time.h>
-#include <sys/stat.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <linux/can.h>
 #include <linux/can/raw.h>
 
 #include "cansock.h"
+#include "droplist.h"
 #include "ydraw.h"
 #include "netout.h"
 
 static volatile sig_atomic_t g_stop = 0;
 static void on_sig(int s) { (void)s; g_stop = 1; }
 
-/* --- Liste des perdants à jeter (publiée par n2k-mux --losers) ------------- */
-#define FDROP_MAX 512           /* > DROP_MAX + CFG_MAX_IGNORE du daemon */
-#define DROP_CHECK_MS 200       /* période de surveillance du fichier */
-typedef struct { int pgn, src; } fdrop_t;
-
-/* (Re)charge le fichier « pgn src » (lignes # ignorées). Retourne le nombre lu. */
-static int drop_load(const char *path, fdrop_t *set, int max)
-{
-    FILE *f = fopen(path, "r");
-    if (!f) return 0;
-    int n = 0;
-    char line[128];
-    while (n < max && fgets(line, sizeof line, f)) {
-        if (line[0] == '#') continue;
-        int pgn, src;
-        if (sscanf(line, "%d %d", &pgn, &src) == 2) {
-            set[n].pgn = pgn; set[n].src = src; n++;
-        }
-    }
-    fclose(f);
-    return n;
-}
-
-/* Le fichier a-t-il changé depuis le dernier appel ? Inode et date à la
- * nanoseconde : à la seconde près, une seconde écriture rapprochée passait
- * inaperçue. */
-static int drop_changed(const char *path)
-{
-    static ino_t ino;
-    static struct timespec mt;
-    struct stat sb;
-    if (stat(path, &sb) != 0 ||
-        (sb.st_ino == ino && sb.st_mtim.tv_sec == mt.tv_sec && sb.st_mtim.tv_nsec == mt.tv_nsec))
-        return 0;
-    ino = sb.st_ino;
-    mt  = sb.st_mtim;
-    return 1;
-}
-
 static uint64_t now_ms(void)
 {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
-}
-
-static int drop_has(const fdrop_t *set, int n, int pgn, int src)
-{
-    for (int i = 0; i < n; i++)
-        if (set[i].pgn == pgn && (set[i].src == src || set[i].src == -1))
-            return 1;   /* src -1 = wildcard : PGN coupé en N2K (no_n2k) */
-    return 0;
 }
 
 int main(int argc, char **argv)
@@ -111,7 +64,7 @@ int main(int argc, char **argv)
             fprintf(stderr,
                 "usage : %s [--in IFACE] [--out IFACE] [--drop FICHIER] [--ydraw-port N] [-v]\n"
                 "  défauts : --in can0 --out vcan0\n"
-                "  --drop       : fichier des perdants (pgn src) publié par n2k-mux --losers\n"
+                "  --drop       : trames à jeter (pgn src) publiées par n2k-mux --losers\n"
                 "  --ydraw-port : sert aussi le flux arbitré en YDRAW/TCP (ex. 2700, qtVlm réseau)\n",
                 argv[0]);
             return 2;
@@ -138,10 +91,9 @@ int main(int argc, char **argv)
     setsockopt(rx, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     setsockopt(tx, SOL_CAN_RAW, CAN_RAW_FILTER, NULL, 0);
 
-    /* Liste des perdants (rechargée à chaud quand le fichier change). */
-    fdrop_t dset[FDROP_MAX];
-    int dn = 0;
-    uint64_t last_check = 0;
+    /* Trames à jeter (liste rechargée à chaud quand le fichier change). */
+    droplist_t drop;
+    droplist_init(&drop, drop_path);
 
     /* Serveur YDRAW/TCP optionnel : diffuse le flux arbitré en réseau (qtVlm). */
     netout_t no;
@@ -182,21 +134,12 @@ int main(int argc, char **argv)
         if (r != (ssize_t)sizeof f) continue;   /* trame CAN FD ignorée ici */
         n_in++;
 
-        /* Recharge la liste des perdants si le fichier a changé. */
-        if (drop_path) {
-            uint64_t now = now_ms();
-            if (now - last_check >= DROP_CHECK_MS) {
-                last_check = now;
-                if (drop_changed(drop_path))
-                    dn = drop_load(drop_path, dset, FDROP_MAX);
-            }
-        }
-
-        /* Arbitrage : on jette les (pgn, src) perdants ; tout le reste passe. */
-        if (dn > 0) {
+        /* Arbitrage : on jette les (pgn, src) listés ; tout le reste passe. */
+        if (drop_path) droplist_poll(&drop, now_ms());
+        if (drop.n > 0) {
             int prio, pgn, src, dst;
             ydraw_decode_id(f.can_id & CAN_EFF_MASK, &prio, &pgn, &src, &dst);
-            if (drop_has(dset, dn, pgn, src)) {
+            if (droplist_has(&drop, pgn, src)) {
                 n_drop++;
                 continue;
             }

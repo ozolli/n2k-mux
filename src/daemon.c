@@ -283,12 +283,20 @@ static int dropset_write(dropset_t *ds, const char *path, uint64_t now,
         if (now - ds->e[i].last <= DROP_TIMEOUT_MS) ds->e[k++] = ds->e[i];
     ds->n = k;
 
-    /* au plus DROP_MAX + CFG_MAX_IGNORE lignes de 24 octets au plus */
-    char buf[(DROP_MAX + CFG_MAX_IGNORE) * 24 + 128];
+    /* au plus DROP_MAX + 3 × CFG_MAX_IGNORE lignes de 24 octets au plus */
+    char buf[(DROP_MAX + 3 * CFG_MAX_IGNORE) * 24 + 256];
     int n = snprintf(buf, sizeof buf,
-                     "# n2k-mux : trames à jeter par n2k-filter — perdants (pgn src) et\n"
-                     "# PGN coupés en N2K (pgn -1 = toutes sources)\n");
-    /* PGN désactivés en sortie N2K ([output] no_n2k) : src -1 = wildcard. */
+                     "# n2k-mux : trames N2K à jeter (n2k-filter, ydraw-bridge) — perdants\n"
+                     "# (pgn src), PGN coupés (pgn -1) et sources ignorées (-1 src)\n");
+    /* [ignore] vaut pour le N2K comme pour le 0183. Publié depuis la CONFIG, et
+     * non d'après les messages vus : la coupure est immédiate et vaut aussi pour
+     * les PGN que le daemon ne reçoit pas décodés. Avant, une source ignorée
+     * n'étant pas « perdante », ses trames passaient sur vcan0 et le 2700. */
+    for (int i = 0; i < cfg->n_ignore_src; i++)
+        n += snprintf(buf + n, sizeof buf - (size_t)n, "-1 %d\n", cfg->ignore_src[i]);
+    for (int i = 0; i < cfg->n_ignore_pgn; i++)
+        n += snprintf(buf + n, sizeof buf - (size_t)n, "%d -1\n", cfg->ignore_pgn[i]);
+    /* PGN désactivés en sortie N2K ([output] no_n2k), toutes sources. */
     for (int i = 0; i < cfg->n_no_n2k; i++)
         n += snprintf(buf + n, sizeof buf - (size_t)n, "%d -1\n", cfg->no_n2k_pgn[i]);
     for (int i = 0; i < ds->n; i++) {
@@ -321,7 +329,8 @@ static void usage(const char *prog)
         "  --sources-interval N  période de publication en secondes (défaut 5)\n"
         "  --stats CHEMIN   publie le débit/PGN et la charge de bus estimée en JSON\n"
         "  --stats-interval N    période de publication des stats (défaut 5)\n"
-        "  --losers CHEMIN  publie les (pgn src) perdants de l'arbitrage (pour n2k-filter)\n"
+        "  --losers CHEMIN  publie les trames N2K à jeter : perdants, PGN coupés, sources\n"
+        "                   ignorées (pour n2k-filter et ydraw-bridge --drop)\n"
         "  --busmap CHEMIN  publie la carte (pgn/disc)->sources en JSON (pour l'UI web)\n"
         "  --no-0183        n'émet aucune phrase NMEA 0183 (arbitrage seul)\n"
         "  -v, --verbose    journalise les décisions + un résumé stats sur stderr\n",
@@ -527,7 +536,7 @@ int main(int argc, char **argv)
     uint64_t last_tx = 0;
     uint64_t last_sources = 0;
     dropset_t drop = {0};   /* perdants de l'arbitrage (publiés pour n2k-filter) */
-    bool     drop_dirty = false;     /* un verdict a changé depuis l'écriture */
+    bool     drop_dirty = losers_path != NULL;   /* à (ré)écrire ; dès le départ : [ignore] */
     uint64_t last_drop = 0;
     static busmap_t bm;     /* carte (pgn/disc)→sources pour l'UI (statique : ~64 Ko) */
     uint64_t last_stats = now_ms();
@@ -577,7 +586,7 @@ int main(int argc, char **argv)
                 /* ré-init des modules dépendants ; reg/thr/st = état runtime conservé */
                 arbiter_init(&arb, &cfg, &reg);
                 mapper_init(&mp, cfg.talker);
-                drop_dirty = losers_path != NULL;    /* no_n2k a pu changer */
+                drop_dirty = losers_path != NULL;    /* no_n2k, [ignore] ont pu changer */
             }
         }
 
