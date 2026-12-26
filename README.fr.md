@@ -334,8 +334,10 @@ Une ligne par PGN. De gauche à droite : **Mode** d'arbitrage (priority / min / 
 0183** (cases à cocher — choix des phrases émises pour ce PGN), **intervalle**
 minimum (ms), **Sources** vues (cochées = retenues, ◀▶ = ordre de priorité),
 **Total reçu** et **Hz**. La **charge** (bus N2K mesurée/estimée + flux 0183) est
-en tête de tableau. La case **ignorer** sous un PGN le retire complètement. Les
-en-têtes portent une info-bulle d'aide au survol.
+en tête de tableau. La case **ignorer** sous un PGN le retire complètement, du 0183
+**et** du N2K arbitré (vcan0, port 2700) ; **Ignorer** sur une source fait de même.
+Exception : l'AIS en 0183 (branche `--ais-json`) ne lit pas `[ignore]`. Les en-têtes
+portent une info-bulle d'aide au survol.
 
 **Reload à chaud.** « Enregistrer » applique la nouvelle config **sans
 redémarrage** : le fichier est validé, écrit, puis le daemon reçoit `SIGHUP` et
@@ -524,7 +526,7 @@ n2k-mux [config.ini] [--tx CHEMIN | --tx-can IFACE] [--src-addr N] [--tx-interva
 | `--src-addr N` | adresse source des ISO Request socketcan (défaut 0) |
 | `--sources CHEMIN` | publie les équipements vus en JSON (UI web) |
 | `--stats CHEMIN` | publie débit/PGN + charge de bus (mesurée si socketcan) |
-| `--losers CHEMIN` | publie les `(pgn src)` perdants de l'arbitrage (pour `n2k-filter`) |
+| `--losers CHEMIN` | publie les trames N2K à jeter : perdants `(pgn src)`, PGN dont le N2K est décoché, `[ignore]` (pour `n2k-filter` et `ydraw-bridge`) |
 | `--no-0183` | désactive la sortie 0183 (arbitrage seul) |
 | `--ais-json` | mode filtre AIS (JSON→JSON dédupliqué) devant `n2kd` |
 | `-v` | journalise les décisions + un résumé sur stderr |
@@ -535,8 +537,16 @@ n2k-mux [config.ini] [--tx CHEMIN | --tx-can IFACE] [--src-addr N] [--tx-interva
 n2k-filter [--in IFACE] [--out IFACE] [--drop FICHIER] [--ydraw-port N] [-v]
 ```
 `--in` bus réel (déf. can0), `--out` bus arbitré (déf. vcan0), `--drop` liste des
-perdants publiée par `n2k-mux --losers`, `--ydraw-port` sert aussi le flux arbitré
-en YDRAW/TCP (qtVlm réseau).
+trames à jeter publiée par `n2k-mux --losers`, `--ydraw-port` sert aussi le flux
+arbitré en YDRAW/TCP (qtVlm réseau).
+
+**`ydraw-bridge`** (texte actisense sur stdin → YDRAW/TCP) :
+
+```
+ydraw-bridge [--port N] [--drop FICHIER]
+```
+`--drop` applique la même liste ; la chaîne simulée s'en sert, son port 2700 suit
+donc les onglets Sources et Arbitrage. Sans elle (chaîne NGX-1), tout passe.
 
 **`n2k-mux-web`** (interface web) :
 
@@ -608,7 +618,7 @@ make debug    # recompile avec les sanitizers (UB + mémoire) et relance la suit
 
 `make test` enchaîne : le testeur de chaque module (`test_jsonl`, `test_registry`,
 `test_nmea0183`, `test_config`, `test_arbiter`, `test_mapper`, `test_aisdedup`,
-`test_sources`, `test_stats`, `test_netout`, `test_ydraw`, `test_inimerge`,
+`test_sources`, `test_stats`, `test_netout`, `test_droplist`, `test_ydraw`, `test_inimerge`,
 `test_polar`) ; le parser sur **toutes les captures de `samples/*.jsonl`** ; un
 bout-en-bout `n2k-sim | n2k-mux` qui vérifie le **checksum de chaque phrase** ; puis
 le simulateur (valeurs déduites, vent aléatoire, polaire, trames N2K, cadence) et
