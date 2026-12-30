@@ -30,6 +30,7 @@ input.bad{border-color:var(--bad)}
 summary{cursor:pointer}
 header{background:var(--panel);border-bottom:1px solid var(--line);padding:.6em 1.2em;display:flex;flex-wrap:wrap;gap:.5em 1.2em;align-items:center}
 header .r{margin-left:auto;display:flex;flex-wrap:wrap;gap:.5em;align-items:center}
+.logo{display:block;width:2.6em;height:2.6em;flex:none}
 nav{display:flex;flex-wrap:wrap;gap:.3em}
 nav button{border-color:transparent;background:none}
 nav button.on{background:var(--act);color:#fff}
@@ -118,7 +119,7 @@ body.dirty #toast{bottom:7em}
 .drh{grid-template-columns:minmax(0,1fr) auto;gap:.1em 1em}.drh .c{grid-column:1/-1}.drh .o{display:none}.scroll{overflow-x:auto}}
 @media(max-width:620px){.board{columns:1}.mobb{grid-template-columns:minmax(0,1fr)}.iss{flex-wrap:wrap}.ctl{grid-template-columns:minmax(0,1fr) auto}.ctl input[type=range]{grid-column:1/-1;grid-row:2}}
 </style></head><body>
-<header><b>n2k-mux</b>
+<header><svg class='logo' viewBox='0 0 100 100' role='img' aria-label='n2k-mux'><title>n2k-mux</title><linearGradient id='or' gradientUnits='userSpaceOnUse' x2='0' y2='100'><stop stop-color='#ffe24d'/><stop offset='1' stop-color='#f5b000'/></linearGradient><rect width='100' height='100' rx='22'/><g fill='url(#or)'><path d='M30.9 53 33 42.6Q33.4 40.4 33.4 39.7Q33.4 37.4 30.8 37.4Q29 37.4 27.5 38.9Q26 40.3 25.6 42.4L23.5 53H18.5L21.5 38.1Q21.7 36.7 22.1 34H26.8Q26.8 34.2 26.7 35.5Q26.5 36.8 26.4 37.3H26.5Q27.8 35.4 29.4 34.6Q31 33.7 33 33.7Q35.7 33.7 37.1 35Q38.4 36.3 38.4 38.7Q38.4 39.1 38.3 40.1Q38.2 41 38 41.6L35.8 53ZM39.4 53 40 49.6Q40.9 48.1 42 46.9Q43.1 45.6 44.4 44.5Q45.8 43.4 49 41.1Q51.6 39.3 52.5 38.4Q53.5 37.4 54 36.4Q54.5 35.4 54.5 34.4Q54.5 31.8 51.6 31.8Q50.1 31.8 49.1 32.6Q48.2 33.4 47.7 35.1L43 34Q44 30.9 46.2 29.4Q48.5 27.9 52 27.9Q55.7 27.9 57.6 29.4Q59.6 31 59.6 34Q59.6 35.7 58.8 37.2Q58.1 38.8 56.6 40.2Q55.1 41.6 51.8 43.8Q49.5 45.4 48.1 46.6Q46.7 47.8 45.9 49H57.4L56.7 53ZM72.7 53 69.4 44.3 67 45.6 65.5 53H60.6L65.6 27H70.6L67.6 41.9L75.8 34H81.5L73.1 41.4L78 53Z'/><circle cx='22' cy='66.5' r='3.5'/><circle cx='22' cy='75' r='3.5'/><circle cx='22' cy='83.5' r='3.5'/><path d='M78 69.4L85 75L78 80.6Z'/></g><path d='M22 66.5L56 75L22 83.5M22 75H79' fill='none' stroke='url(#or)' stroke-width='3.5' stroke-linejoin='round'/></svg>
 <nav id='nav'><button data-t='etat'><span data-i18n='tab_etat'></span> <span id='cnt' class='cnt' hidden></span></button><button data-t='donnees' data-i18n='tab_donnees'></button><button data-t='appareils' data-i18n='tab_appareils'></button><button data-t='sim' data-i18n='tab_sim'></button></nav>
 <span class='r'><span id='mode' class='pill' hidden></span><button id='helpb' data-i18n='help'></button><button id='lang' title='Langue / Language'></button><button id='theme'></button><button id='logout' data-i18n='logout' hidden></button></span></header>
 <div id='bandnet' class='band bad' hidden></div>

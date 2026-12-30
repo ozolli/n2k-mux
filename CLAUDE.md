@@ -640,6 +640,8 @@ Modules prévus (ordre d'implémentation) :
                 seulement si le dessin change ; sortie reproductible), embarqué
                 tel quel (od → build/favicon.h, ~4 Ko), servi par GET
                 /favicon.ico AVANT le contrôle d'accès (page de login comprise).
+                Le même logo, en SVG, est dans l'en-tête de la page : sortie de
+                `scripts/make_favicon.py --svg`, recopiée dans web_page.html.
                 Mono-client séquentiel (outil d'admin) ; tampons fixes, zéro alloc.
                 Endpoints : GET / (page), GET /api/sources|stats|busmap (relaie
                 les JSON du daemon), GET /api/rules (INI parsé → JSON structuré :

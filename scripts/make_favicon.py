@@ -4,7 +4,11 @@ en 16 px, le texte seul, plus grand.
 
 N'est relancé que si le dessin change (src/favicon.ico est versionné) :
     python3 -I scripts/make_favicon.py src/favicon.ico
-Demande Pillow et la police Liberation Sans (paquet fonts-liberation)."""
+Demande Pillow et la police Liberation Sans (paquet fonts-liberation).
+
+Le même dessin en vectoriel, pour l'en-tête de src/web_page.html (à y recopier) :
+    python3 -I scripts/make_favicon.py --svg
+Demande en plus fontTools : le texte y est en tracés, sans police à charger."""
 import sys
 from PIL import Image, ImageDraw, ImageFont, ImageChops
 
@@ -57,7 +61,35 @@ def ecrire_ico(chemin, imgs):
     with open(chemin, "wb") as f:
         f.write(out + b"".join(pngs))
 
+def svg():
+    """Le dessin de icone() en SVG, dans un carré de 100 unités."""
+    from fontTools.ttLib import TTFont
+    from fontTools.pens.svgPathPen import SVGPathPen
+    from fontTools.pens.boundsPen import BoundsPen
+    from fontTools.pens.transformPen import TransformPen
+    f = TTFont(FONT); gs, cmap = f.getGlyphSet(), f.getBestCmap()
+    def tracer(pen, k, x0, y0):
+        x = 0
+        for c in "n2k":
+            g = gs[cmap[ord(c)]]
+            g.draw(TransformPen(pen, (k, 0, 0, -k, x0 + x * k, y0)))
+            x += g.width
+    bp = BoundsPen(gs); k = 36 / f["head"].unitsPerEm
+    tracer(bp, k, 0, 0); l, t, r, b = bp.bounds
+    pen = SVGPathPen(gs, ntos=lambda v: ("%.1f" % v).rstrip("0").rstrip("."))
+    tracer(pen, k, 50 - (l + r) / 2, 40 - (t + b) / 2)
+    haut, bas = ("#%02x%02x%02x" % c for c in (OR_HAUT, OR_BAS))
+    return ("<svg class='logo' viewBox='0 0 100 100' role='img' aria-label='n2k-mux'><title>n2k-mux</title>"
+            "<linearGradient id='or' gradientUnits='userSpaceOnUse' x2='0' y2='100'>"
+            f"<stop stop-color='{haut}'/><stop offset='1' stop-color='{bas}'/></linearGradient>"
+            f"<rect width='100' height='100' rx='22'/><g fill='url(#or)'><path d='{pen.getCommands()}'/>"
+            "<circle cx='22' cy='66.5' r='3.5'/><circle cx='22' cy='75' r='3.5'/><circle cx='22' cy='83.5' r='3.5'/>"
+            "<path d='M78 69.4L85 75L78 80.6Z'/></g>"
+            "<path d='M22 66.5L56 75L22 83.5M22 75H79' fill='none' stroke='url(#or)' stroke-width='3.5' stroke-linejoin='round'/></svg>")
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--svg"]:
+        print(svg()); sys.exit()
     # 16 px : le texte seul, plus grand (le symbole n'y est qu'une tache)
     im = icone()
     imgs = [icone(symbole=False).resize((16, 16), Image.LANCZOS)] + \
