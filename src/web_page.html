@@ -79,9 +79,9 @@ ol.sl{list-style:none;margin:0;padding:0}
 ol.sl li{display:flex;flex-wrap:wrap;align-items:center;gap:.3em .6em;padding:.4em .6em;border:1px solid var(--line);border-radius:7px;margin-bottom:.35em;background:var(--inbg)}
 ol.sl li .g{flex:1;min-width:11em}ol.sl button{padding:.15em .55em}
 .rk{color:var(--muted);min-width:5.6em;font-size:.88em}
-.opt{display:block;margin:.3em 0}.opt small{margin-left:.2em}
+.opt{display:block;margin:.3em 0}.o183{margin-top:1.75em}.opt small{margin-left:.2em}
 table{border-collapse:collapse;width:100%}
-.sent td{padding:.2em .8em .2em 0;vertical-align:middle}
+.sent td{padding:.2em .8em .2em 0;vertical-align:middle}.sent td+td{white-space:nowrap;width:1%}
 /* Appareils */
 .dev th{color:var(--muted);font-weight:600;font-size:.86em;text-align:left;padding:.3em .7em}
 .dev td{border-top:1px solid var(--line);padding:.6em .7em;vertical-align:top}.dev td:first-child{width:17em}.dev td:nth-child(2){width:15em}.dev td:last-child{width:12em}
@@ -647,7 +647,7 @@ function editor(r,ri){const u=r[0],D='data-r='+ri,P=new Set(r.map(x=>x.pgn)),m=e
  // envois : valables pour le PGN entier
  h+='</div><div><h3>'+T('e_out')+'</h3><label class=opt><input type=checkbox '+D+' data-act=n2k data-f="n2k'+ri+'"'+(u.n2k?' checked':'')+'>'+T('out_n2k')+' <small>('+T('out_n2k_t')+')</small></label>';
  if(!u.types.length)h+='<p><small>'+T('out_none')+'</small></p>';
- else{h+='<div class=opt>'+T('out_0183')+'</div><table class=sent>'+u.types.map(t=>'<tr><td><label><input type=checkbox '+D+' data-act=o183 data-ty='+t+' data-f="o'+ri+t+'"'+(u.on[t]?' checked':'')+'><b>'+t+'</b> <small>'+(SENT[t]?SENT[t][LI()]:'')+'</small></label></td><td>'
+ else{h+='<div class="opt o183">'+T('out_0183')+'</div><table class=sent>'+u.types.map(t=>'<tr><td><label><input type=checkbox '+D+' data-act=o183 data-ty='+t+' data-f="o'+ri+t+'"'+(u.on[t]?' checked':'')+'><b>'+t+'</b> <small>'+(SENT[t]?SENT[t][LI()]:'')+'</small></label></td><td>'
    +(PGN2SENT[u.pgn]?'<small>'+T('rate')+'</small> <input type=number min=0 step=any data-act=rate data-ty='+t+' '+D+' aria-label="'+t+' : '+T('rate')+'" placeholder="'+T('rate_ph')+'" value="'+(rateOf(ARB,t)?rateOf(ARB,t)/1000:'')+'"> s':'')+'</td></tr>').join('')+'</table>';
   for(const t of u.types){const o=PGN2SENT[u.pgn]?[...new Set(ARB.units.filter(x=>x.pgn!==u.pgn&&x.types.indexOf(t)>=0&&(x.seen||x.sel.length)).map(x=>dname(x.pgn,'')))]:[];if(o.length)h+='<small>'+esc(T('rate_shared',t,o.join(', ')))+'</small><br>';}}
  const sib=ARB.units.filter(x=>P.has(x.pgn)&&r.indexOf(x)<0);if(sib.length)h+='<small>'+esc(T('also',sib.map(uname).join(', ')))+'</small>';
