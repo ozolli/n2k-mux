@@ -325,7 +325,7 @@ l'adresse, donc aussi sur un émetteur AIS réel qui aurait celle d'une source s
 ignorée). ÉTANCHÉITÉ (2026-12-25, à la demande : aucun
 réglage fait en simulé ne doit toucher un réglage réel) : tant que la chaîne
 simulée tourne (`sim_running`), l'UI lit et écrit SA config (`--sim-config`,
-SIMCONF), avec un bandeau dans Sources et Arbitrage. /api/rules publie `chain`
+SIMCONF), avec un bandeau sur toutes les pages. /api/rules publie `chain`
 (sim | real), que la page renvoie en `X-N2K-Chain` à POST /api/config : chaîne
 changée entre-temps ou en-tête absent → 409, rien d'écrit. Avant, ces onglets
 éditaient toujours la config de production. Ni actisense ni analyzer (le
@@ -349,11 +349,10 @@ dans les deux sens (vérifié). Sans ordre, les deux se chevauchaient ~3 s : por
 pris, et l'arrêt supprimait /run/n2k-mux (partagé) sous la nouvelle chaîne. Et
 n2k-filter SORT si le port YDRAW est pris, au lieu de tourner sans le servir. Au boot, c'est
 l'unité activée qui démarre (la réelle ; n2k-mux-sim n'est pas activée).
-La case « Simulateur actif » de l'UI s'en sert PAR DÉFAUT (n2k-mux-web.service
+Le bouton « Réseau réel / Simulateur » de l'UI s'en sert PAR DÉFAUT (n2k-mux-web.service
 passe `--sim-start "$${SIM_START-$$SWITCH sim}"`… : `$$` OBLIGATOIRE, systemd
 prenant `${SIM_START-…}` pour un nom invalide qu'il remplace par du VIDE — la
-bascule ne faisait alors que rendre le simulateur muet, constaté le 2026-09-14) : cochée → chaîne
-simulée, décochée → réseau réel. Elle montre l'état RÉEL (`running` de GET
+bascule ne faisait alors que rendre le simulateur muet, constaté le 2026-09-14). Il montre l'état RÉEL (`running` de GET
 /api/sim : fichier d'état du simulateur récent de moins de 5 s ; systemd efface
 /run/n2k-mux à l'arrêt de l'unité), pas la clé enabled, et ne se remet pas à
 l'ancien état pendant les 15 s d'une bascule. La commande ne part que si l'état
@@ -587,7 +586,7 @@ Modules prévus (ordre d'implémentation) :
                 reçu, -1 si aucun) en JSON (module stats, défaut 5 s). L'âge est
                 la SEULE façon de distinguer « chaîne calme » de « chaîne morte »,
                 un débit nul valant pour les deux ; l'UI web affiche un bandeau
-                FLUX MORT au-delà de 10 s. Écriture finale à l'arrêt. Aussi un
+                « Plus rien n'arrive du réseau » au-delà de 10 s. Écriture finale à l'arrêt. Aussi un
                 résumé sur stderr en -v. Charge estimée car on est en aval de
                 l'analyzer (messages, pas trames CAN) : trames/message via table
                 fast-packet, charge ≈ trames/s × 130 bits / 250 kbit/s (±15 %).
@@ -632,7 +631,7 @@ Modules prévus (ordre d'implémentation) :
                 config) servant une SPA embarquée. La page est dans
                 src/web_page.html, compressée en gzip AU BUILD (gzip -9n, od →
                 build/web_page.h) et servie telle quelle avec Content-Encoding:
-                gzip : 49 Ko de page → 17 Ko dans le binaire et sur le réseau.
+                gzip : 111 Ko de page → 41 Ko dans le binaire et sur le réseau.
                 `curl --compressed` pour la lire ; make test vérifie qu'elle se
                 décompresse octet pour octet en src/web_page.html. La page de
                 connexion (LOGIN) reste une chaîne C non compressée.
@@ -655,37 +654,49 @@ Modules prévus (ordre d'implémentation) :
                 mémorisé par le navigateur). Et un corps COMPLET selon
                 Content-Length (411 sans, 413 trop gros, 400 incomplet) : un corps
                 coupé par un lien lent était validé puis ÉCRIT tel quel.
-                ÉDITION 100% STRUCTURÉE (plus d'édition INI à la main) : 2 onglets.
-                « Sources » : nom logique éditable par appareil + case Ignorer
-                ([ignore] src). « Enregistrer les noms » ne touche QUE les
-                appareils affichés (mergeSrcNames) : une source configurée mais
-                absente du tableau (éteinte, ou chaîne simulée) est gardée, avec
-                ses règles. Avant, un clic l'effaçait partout. « Arbitrage » : un tableau, une ligne par PGN —
-                colonnes PGN(+case « ignorer » → [ignore] pgn) | Mode | N2K |
-                Talker | Phrases 0183 (une case par phrase possible : tout coché =
-                défaut, sous-ensemble = [sentence], rien = no_0183) | ms (intervalle
-                [rate]) | Hz (charge live) | Sources (horizontales, ◀▶ = priorité).
-                Par DÉFAUT, la table n'affiche que les PGN RÉELLEMENT VUS (présents
-                dans busmap, obs non vide) ; les PGN jamais vus (règles d'appareils
-                absents du bus) sont MASQUÉS. Interrupteur « PGN non vus » pour les
-                révéler/éditer (état en localStorage). Le masquage est purement à
-                l'affichage (drawArb) : ARB.units garde TOUTES les règles → genIni
-                round-trip l'INI entier, aucune perte à l'Enregistrement pour un PGN
-                masqué. Un PGN déjà vu n'est jamais retiré tout seul ; retrait
-                explicite = case Ignorer ou décocher toutes ses sources.
-                Charge totale (bus N2K + 0183) en tête du tableau ; le
-                0183 y est rapporté à 38400 bauds (STATS_0183_REF_BAUD, publié en
-                `out_ref_baud`), hors AIS : à 4800, la jauge restait à 100 % alors
-                que la sortie TCP n'a pas cette limite. Le JS régénère
-                tout l'INI (arbIni → genIni) et le POST le valide avant écriture.
-                arbIni REPREND de la config lue ce que le tableau ne montre pas
-                (no_n2k, no_0183, talkers, sentences d'un PGN sans ligne) : avant
-                le 2026-12-22, enregistrer l'effaçait. N2K, phrases, talker et
-                Ignorer valent pour le PGN entier : ses lignes changent ensemble.
-                Config refusée : GET /api/rules rend 500 + cause et ligne, jamais
-                des règles vides (que la page aurait enregistrées). L'ancien
-                onglet Configuration (éditeur INI brut) et l'onglet Charge ont été
-                SUPPRIMÉS (GET /api/config + POST /api/validate restent dispo).
+                REFONTE du 2026-12-30 (« manque d'intuitivité pour qui la consulte
+                rarement ») : visiteur visé = l'utilisateur six mois après, sur PC ;
+                mots du bord d'abord, codes NMEA en second. QUATRE onglets :
+                « État » (verdict en une phrase, points à vérifier regroupés PAR
+                APPAREIL, puis chaque donnée avec sa valeur et sa source),
+                « Données » (ex-Arbitrage : une ligne par règle, éditeur qui se
+                déplie ; min/max/fusion en toutes lettres, talker, variantes et
+                coupure dans « Réglages rares »), « Appareils » (ex-Sources : noms,
+                « Il remplace X », Oublier, Ignorer), « Simulateur ». Anciennes
+                ancres #sources et #arbitrage redirigées. Aide + glossaire (HOW, GLO).
+                ÉDITION 100% STRUCTURÉE : UN seul brouillon (ARB, contre BASE = config
+                en service) et une barre d'enregistrement commune qui liste les
+                changements en clair (`changes`). « Enregistrer » régénère tout l'INI
+                (arbIni → genIni) ; arbIni REPREND de la config lue ce qui n'a pas de
+                ligne (no_n2k, no_0183, talkers, sentences) ; N2K, phrases, talker et
+                coupure valent pour le PGN entier. mergeSrcNames garde les sources
+                absentes du bus. Pièges, tous couverts par scripts/test-web-page.js :
+                - rattacher un discriminant observé à sa règle comme config_rule
+                  (préfixe, le plus long gagne) : `ruleFor` ;
+                - ROWS tient les réglages, pas leur rang : attach() en insère entre
+                  deux dessins, et un clic modifiait la donnée voisine ;
+                - « Revenir en arrière » écrit une config entière : refusé si la
+                  chaîne (sim/real) ou la config a changé depuis (`undoOk`), sinon les
+                  réglages du simulateur partaient dans la config réelle ;
+                - une variante vidée de ses sources n'écrit pas de règle, le daemon
+                  retombe sur la règle parente : `fold` le montre ;
+                - --ais-json ne lit pas [ignore] : couper l'AIS décoche aussi VDM.
+                Alertes (`state`, `never`, `issues`) : « n'envoie plus rien » dès que
+                plus aucune donnée n'arrive, « ne répond pas » après 75 s (`here`, car
+                les ISO Request partent toutes les 30 s) ; variante jamais émise alors
+                que les autres arrivent = prévue d'avance, pas une panne ; PGN jamais
+                émis depuis le démarrage = signalé ; silence des cibles AIS ≠ panne,
+                absence du récepteur = panne. Rien n'est signalé avant up_s = 45.
+                Masquage par chaîne (localStorage hide_real / hide_sim), oublié quand
+                le problème cesse, toujours cité dans le verdict.
+                Publié par le daemon pour cela : busmap.json « v » (dernière valeur de
+                chaque source, lue au plus 1 fois/s ; la POSITION du bord est donc
+                dans /run/n2k-mux/busmap.json), sources.json « age_s », stats.json
+                « up_s ». La page tolère un daemon plus ancien, sans ces champs.
+                Config refusée : GET /api/rules rend 500 + cause et ligne, jamais des
+                règles vides (que la page aurait enregistrées). GET /api/config et
+                POST /api/validate restent disponibles (plus d'éditeur INI brut).
+                0183 rapporté à 38400 bauds (STATS_0183_REF_BAUD, `out_ref_baud`).
                 Sauvegarde SANS root : « Enregistrer » écrit le fichier (user) et
                 exécute --reload-cmd (ex. "pkill -HUP -x n2k-mux") → le daemon
                 relit à chaud (cf. SIGHUP plus haut). Plus de pkexec/systemctl.
@@ -737,14 +748,16 @@ Modules prévus (ordre d'implémentation) :
                 Pont daemon→web : module sources (src/sources.{h,c}, testeur
                 ./test_sources) → JSON (défaut /run/n2k-mux/sources.json) ; chaque
                 source porte sa liste de PGN publiés (registry suit pgn→compteur
-                par device) → colonne « PGNs publiés ».
+                par device) → « Tous ses messages ».
                 Consultable depuis tablettes/téléphone sans X-forwarding, cohérent
                 avec la direction « tout réseau ».
                 Onglet « Simulateur » : bascule d'activation et SIX réglages,
                 bateau (hdg, stw), courant (set, drift), vent vrai (twd, tws).
                 TWA, AWA et AWS ne se règlent pas : ils sont calculés et
                 apparaissent dans le tableau des valeurs déduites. Chaque réglage a une case « auto » qui
-                redonne la main à la sinusoïde. Curseur et champ numérique liés,
+                redonne la main à la sinusoïde (depuis la refonte : un menu
+                fixe / varie / suit le vent / selon la polaire ; un réglage
+                automatique montre sa valeur du moment, son centre restant en data-c). Curseur et champ numérique liés,
                 écriture différée de 250 ms (un geste de curseur produit beaucoup
                 d'événements). Sous les réglages, le tableau des VALEURS DÉDUITES
                 (lu dans le fichier d'état du simulateur) montre chaque grandeur
@@ -770,8 +783,8 @@ Modules prévus (ordre d'implémentation) :
                 présent et lisible dans ce dossier et écrit le chemin complet :
                 aucun « ../ » ne passe. Les réglages s'affichent SANS attendre la
                 liste des polaires, qui lit chaque fichier (lent sur carte SD).
-                Onglet ouvrable par l'ancre de l'adresse (#sim, #arbitrage,
-                #sources), mémorisée au changement d'onglet.
+                Onglet ouvrable par l'ancre de l'adresse (#etat, #donnees, #appareils,
+                #sim), mémorisée au changement d'onglet.
                 BOUCLE PAR poll : une connexion acceptée n'est servie qu'une fois
                 sa requête arrivée. L'ancien accept → recv bloquant servait dans
                 l'ordre d'arrivée, et une connexion ouverte à vide — ce que font
@@ -781,7 +794,7 @@ Modules prévus (ordre d'implémentation) :
                 2 s au plus) sans occuper le serveur.
                 esc() échappe aussi " et ' (utilisé dans des attributs HTML : un guillemet
                 dans un nom de polaire ou d'appareil injectait du HTML).
-                Bascules en-tête : langue FR/EN (dictionnaire L{fr,en} + T(clé),
+                Bascules en-tête : langue FR/EN (dictionnaire TX, clé → [fr, en], lu par T(clé),
                 textes statiques via data-i18n) et thème sombre/clair (couleurs en
                 variables CSS, palette .light) ; choix mémorisés en localStorage.
                 Langue par défaut = celle du navigateur (navigator.language : FR si

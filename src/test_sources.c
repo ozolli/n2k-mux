@@ -49,10 +49,17 @@ int main(void)
     buf[n] = '\0';
     ok("src 2 : identité, modèle, 2 messages",
        strstr(buf, "{\"src\":2,\"ident\":\"917661\",\"mfg\":\"\",\"model\":\"veratron GO GPS Module\","
-                   "\"serial\":\"917661\",\"seen\":2,") != NULL);
+                   "\"serial\":\"917661\",\"seen\":2,\"age_s\":0,") != NULL);
     ok("src 2 : PGN comptés",
        strstr(buf, "\"pgns\":[{\"pgn\":126996,\"count\":1},{\"pgn\":129025,\"count\":1}]") != NULL);
     ok("src 178 : identité", strstr(buf, "{\"src\":178,\"ident\":\"000A520AF6A0\"") != NULL);
+
+    /* Ancienneté : horloge du registre tenue par l'appelant (daemon). */
+    reg.now = 100000;
+    reg_add(&reg, 178, "000A520AF6A0", "RDS Sender NMEAD");
+    reg.now = 190500;
+    ok("âge du dernier message", sources_to_json(&reg, buf, sizeof buf) > 0 &&
+       strstr(buf, "\"seen\":2,\"age_s\":190,") && strstr(buf, "\"seen\":2,\"age_s\":90,"));
 
     /* Texte d'un appareil tiers : guillemet, tabulation et saut de ligne ne
      * doivent pas casser le JSON (un seul rendait tout le fichier illisible). */

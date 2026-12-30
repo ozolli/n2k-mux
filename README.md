@@ -256,9 +256,9 @@ Apparent/True for wind), `Temperature Source` (Sea/Outside).
 
 Identities are not broadcast spontaneously: the daemon requests them from the bus
 (ISO Request), which is automatic once the service is running. Let it run for a
-minute, then open the **web interface** (`http://host:8080/`, **Sources** tab): each
-device seen appears with its manufacturer, model and **serial**. Copy that serial
-into the `[sources]` section, give it a logical name, then save (the config reloads
+minute, then open the **web interface** (`http://host:8080/`, **Devices** tab): each
+device seen appears with its manufacturer, model and **serial**. Give it a short
+name, then save: its serial is written to the `[sources]` section (the config reloads
 live, see §5).
 
 > After naming your sources, **Save** in the web UI is enough — no need to restart
@@ -307,45 +307,70 @@ firewall/port-forward on your router.
 
 ## 5. Administer from the web
 
-Open `http://host:8080/`. **Three tabs** — Sources, Arbitration and Simulator
-(§7): the whole configuration is edited here, without ever touching the INI file
-by hand. Two toggles at the top right:
-**language** (FR/EN, initialised from the browser's) and **theme** (dark/light,
-initialised from the system preference), remembered in the browser.
+Open `http://host:8080/`. Four tabs: **Status**, **Data**, **Devices** and
+**Simulator** (§7). The whole configuration is edited here, without ever touching the
+INI file by hand. At the top right: what is running (**real network** or
+**simulation**), the **help** (common tasks and vocabulary), the language and the theme.
 
-### Sources
+### Status
 
-![Sources tab](docs/Sources-en.png)
+![Status tab](docs/Etat-en.png)
 
-The devices seen on the bus: address, **editable logical name**, **Ignore**
-checkbox, stable identity, manufacturer/model and published PGNs. Naming a source
-(then **Save names**) makes it usable in the Arbitration tab; this is also where you
-read the serials (§3).
+One sentence says whether everything works. Below it, only when there are any, the
+**things to check**: a device that no longer responds, a backup that took over, a
+depth sensor left on its own, a GPS with no fix, a sensor that has given nothing
+since start-up, a backup that is off, a new unnamed device… A device that is switched
+off gives one line, not one per data item, and a button leads to the right setting.
+"Stop reporting" hides an intended one (a device taken ashore for the winter); it is
+still named at the top of the page, and comes back if it stops and then recurs. Then every data item with its **value** and the device that provides it.
 
-### Arbitration
+"Nothing is coming from the network" appears after 10 s without any message: a zero
+rate would not tell a quiet bus from a stopped chain.
 
-![Arbitration tab](docs/Arbitrage-en.png)
+### Data
 
-One row per PGN. From left to right: arbitration **Mode** (priority / min / max /
-fusion), **N2K** (re-emission on the arbitrated bus), 0183 **Talker**, **0183
-sentences** (checkboxes — which sentences are emitted for this PGN), minimum
-**interval** (ms), **Sources** seen (checked = selected, ◀▶ = priority order),
-**Total recv** and **Hz**. The **load** (N2K bus measured/estimated + 0183 stream)
-is at the top of the table. The **ignore** checkbox under a PGN removes it
-completely, from the 0183 **and** from the arbitrated N2K (vcan0, port 2700); so does
-**Ignore** on a source. Exception: the 0183 AIS (`--ais-json` branch) does not read
-`[ignore]`. Hover the headers for help tooltips.
+![Data tab](docs/Donnees-en.png)
 
-**Live reload.** "Save" applies the new config **without a restart**: the file is
-validated, written, then the daemon receives `SIGHUP` and re-reads its config (if
-the file is invalid, the old one stays active and the error is logged). The
-confirmation message clears itself after 15 s. Saving **keeps your INI file as you
-wrote it**: comments, section order and alignment are preserved, only the values
-change. The previous version is kept as `n2k-mux.ini.bak`.
+One row per data item; click to open it.
 
-**Dead stream.** A zero rate means either "quiet bus" or "chain stopped". When
-nothing has been received for more than 10 s, a red **STREAM DEAD** banner appears
-at the top of the Arbitration table.
+- **Who provides this data?** The preferred device, then its backups, in order (↑ ↓).
+  For depth (the smallest value), log (the largest) and AIS (merge), the mode is
+  chosen here.
+- **Where to send it?** As NMEA 2000 (arbitrated bus: vcan0, port 2700) and as NMEA
+  0183, sentence by sentence, with a maximum rate in seconds. After a change of order, a
+  button offers to apply it to related data (the whole GPS, for example). These outputs apply to
+  the whole PGN: true and magnetic heading share them, for example.
+- **Rarely used settings**: *talker*, a variant to set apart, and "Cut this data off
+  entirely", which removes it from the 0183 **and** the N2K. The 0183 AIS (`--ais-json`
+  branch) does not read `[ignore]`: for it, the interface also unticks its VDM sentence.
+
+Rules for which nothing arrives are folded at the bottom of the page, as are the
+messages n2k-mux does not convert. The search accepts a word, a sentence or a PGN.
+
+### Devices
+
+![Devices tab](docs/Appareils-en.png)
+
+The devices seen on the network, with their serial, what they are used for, and a
+**short name**, the one the Data tab uses; then those the configuration knows but
+which are absent. When a new device shows up, "**It replaces…**" gives it the name and
+all the settings of the old one. **Ignore** discards everything a device sends, except
+its AIS targets in 0183; this setting is tied to its network *address*.
+
+### Saving
+
+Nothing is applied until you save. A bar at the bottom of the screen lists in plain
+words **what will change**, across all tabs; after saving, "Undo" restores the
+previous settings, from the green message and then, as long as the page stays open,
+from the top of the Data and Devices tabs. (The simulator is the exception: its settings apply immediately.)
+
+The new config applies **without a restart**: the file is validated, written, then the
+daemon receives `SIGHUP` and re-reads its config (if the file is invalid, the old one
+stays active and the error is logged). Saving **keeps your INI file as you wrote it**:
+comments, section order and alignment are preserved, only the values change. The
+previous version is kept as `n2k-mux.ini.bak`. If the file was changed elsewhere in
+the meantime, or if the simulator and the real network were swapped, nothing is
+written.
 
 > **Security**: the web API writes the config and triggers a reload. The
 > `n2k-mux-web` binary listens on `127.0.0.1` by default; the systemd service sets
@@ -372,14 +397,14 @@ at the top of the Arbitration table.
 | **`can0` missing** | Adapter plugged in? `ip -br link show type can`. PEAK: `peak_usb` driver (kernel ≥ 6.0). The service brings `can0` up; otherwise `sudo ip link set can0 up type can bitrate 250000`. |
 | **Nothing on `vcan0` / TCP 2700** | `systemctl is-active n2k-mux-can`; `ss -ltnp \| grep 2700`. In qtVlm: socketcan→`vcan0` (local) **or** TCP **client**→2700 (network), not the other way round. |
 | **No AIS targets in N2K** | Requires qtVlm **≥ 5.12.27-beta2**. In 0183 (10110) AIS works regardless of version. |
-| **A source appears twice on the bus** | Arbitration did not resolve the identities: check that the `[sources]` serials match the **Sources** tab. Without an identity, the filter lets everything through (*fail-open*). |
+| **A source appears twice on the bus** | Arbitration did not resolve the identities: check that the `[sources]` serials match the **Devices** tab. Without an identity, the filter lets everything through (*fail-open*). |
 | **No 0183 sentence on 10110** | Same: unresolved identities, or kplex/n2kd down. `journalctl -u n2k-mux-can -f`. |
 | **"Address already in use"** | A leftover `n2kd` (ports 2597-2602). The service cleans up at startup; otherwise `sudo pkill -x n2kd` then restart. |
 | **Port 2600 collision** | `n2kd` reserves 2597-2602. N2K/YDRAW is on **2700** (configurable `YDRAW_PORT`), definitely not 2600. |
 | **`n2k-mux-web` won't start** | `journalctl -u n2k-mux-web`: non-local `BIND` without `WEB_AUTH` is refused (§5). |
-| **"STREAM DEAD" banner** | The chain receives nothing: `systemctl is-active n2k-mux-can` (or `n2k-mux-sim` in simulator mode), then its journal. |
+| **"Nothing is coming from the network"** | The chain receives nothing: `systemctl is-active n2k-mux-can` (or `n2k-mux-sim` in simulator mode), then its journal. |
 | **qtVlm: "Unrecognized or wrong message $IIVDR"** | qtVlm does not know VDR. Add `no_0183 = 129291` under `[output]` (already in the shipped examples). |
-| **Nothing after unticking "Simulator running"** | The real chain is started by `n2k-mux-switch real`: it needs `n2k-mux-can` or `n2k-mux` to be **enabled**, or `REAL_UNIT` set (§7). |
+| **Nothing after "Back to the real network"** | The real chain is started by `n2k-mux-switch real`: it needs `n2k-mux-can` or `n2k-mux` to be **enabled**, or `REAL_UNIT` set (§7). |
 | **The web config won't save** | `/etc/n2k-mux/n2k-mux.ini` must be writable by the web service's user (root by default → OK). |
 | **NGX-1: nothing** | **Transfer** mode (not Convert), correct `DEVICE`/`BAUD` in `/etc/default/n2k-mux`. |
 
@@ -411,7 +436,7 @@ n2k-mux-switch status        # sim | real | none
 ```
 
 `real` starts `REAL_UNIT` if set in `/etc/default/n2k-mux`, otherwise whichever
-of `n2k-mux-can` / `n2k-mux` is **enabled**. The **"Simulator running"** toggle of
+of `n2k-mux-can` / `n2k-mux` is **enabled**. The **Real network / Simulator** button of
 the web UI does exactly the same, and shows which chain is really running.
 **At boot, the real chain always starts** (`n2k-mux-sim` is never enabled).
 
@@ -539,7 +564,7 @@ arbitrated stream as YDRAW/TCP (network qtVlm).
 ydraw-bridge [--port N] [--drop FILE]
 ```
 `--drop` applies the same drop list; the simulated chain uses it, so its port 2700
-follows the Sources and Arbitration tabs. Without it (NGX-1 chain) everything passes.
+follows the Data and Devices tabs. Without it (NGX-1 chain) everything passes.
 
 **`n2k-mux-web`** (web UI):
 
@@ -563,11 +588,11 @@ dot-less, `.local`, `.lan`…) against DNS rebinding, and a POST still requires 
 `X-N2K-Mux` header. `--sim-control` (default `/etc/n2k-mux/sim.ctl`)
 and `--sim-state` (default `/run/n2k-mux/sim.state`) are the simulator's control and
 derived-state files, `--polar-dir` the polar folder. While the simulated chain runs,
-the Sources and Arbitration tabs read and write `--sim-config` (default
+the Data and Devices tabs read and write `--sim-config` (default
 `/etc/n2k-mux/n2k-sim.ini`), never `config.ini`: `POST /api/config` must carry the
 `chain` returned by `/api/rules` in an `X-N2K-Chain` header, or gets a 409. `--sim-start` / `--sim-stop` are
 the switch commands (the service passes `n2k-mux-switch sim` / `real`; set
-`SIM_START=` and `SIM_STOP=` empty to make the toggle only mute the simulator).
+`SIM_START=` and `SIM_STOP=` empty to make the button only mute the simulator).
 
 **`n2k-sim`** (simulator): `--once`, `--duration SEC`, `--no-ais`, `--tick MS`
 (default 50), `--actisense` (N2K frames instead of JSON), `--control FILE` (live

@@ -86,6 +86,20 @@ if [ ! -x ./n2k-sim ] || [ ! -x ./n2k-mux ]; then
   ko "n2k-sim ou n2k-mux absent (make d'abord)"
 else
   out0183=$(./n2k-sim --once 2>/dev/null | ./n2k-mux n2k-sim.ini 2>/dev/null)
+  # Carte publiée pour l'interface : JSON valide, dernière valeur de chaque source.
+  BMJ=$(mktemp)
+  ./n2k-sim --once 2>/dev/null | ./n2k-mux n2k-sim.ini --busmap "$BMJ" >/dev/null 2>&1
+  if python3 - "$BMJ" <<'PYBM'
+import json, sys
+u = {(x["pgn"], x["disc"][:4]): x["sources"] for x in json.load(open(sys.argv[1]))["units"]}
+v = lambda p, d="": u[(p, d)][0]["v"]
+assert len(v(129025)) == 2 and abs(v(129025)[0] - 46.1) < 1, v(129025)
+assert len(v(130306, "Appa")) == 2 and len(v(128267)) == 1 and v(129540)[0] >= 1
+assert 0 <= v(126992)[0] < 86400 and v(130314)[0] > 0.9
+PYBM
+  then ok "busmap : dernière valeur de chaque source"
+  else ko "busmap : valeurs absentes ou fausses"; fi
+  rm -f "$BMJ"
   if [ -z "$out0183" ]; then
     ko "aucune phrase 0183 produite"
   else

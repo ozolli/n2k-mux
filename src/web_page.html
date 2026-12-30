@@ -6,7 +6,7 @@
 :root{--bg:#0f1417;--fg:#e2e8ea;--panel:#172024;--line:#2a373d;--muted:#93a3aa;--link:#6cb6ff;--btn:#223037;--act:#1f6feb;--inbg:#0b1012;
 --ok:#4cc26a;--warn:#e0a32e;--bad:#ff7b72;--okbg:#14301d;--warnbg:#35290f;--badbg:#3d1716;--info:#6cb6ff;--infobg:#12283d;--sim:#c58bf2;--simbg:#2d1d3d}
 body.light{--bg:#f4f6f7;--fg:#182226;--panel:#fff;--line:#d3dcdf;--muted:#56666d;--link:#0b5cc4;--btn:#e7edef;--act:#1f6feb;--inbg:#fff;
---ok:#1a7f37;--warn:#8a5a00;--bad:#b42318;--okbg:#e3f4e8;--warnbg:#fdf1d6;--badbg:#fdeaea;--info:#0b5cc4;--infobg:#e4effc;--sim:#7a35b0;--simbg:#f2e7fb}
+--ok:#156c2e;--warn:#8a5a00;--bad:#b42318;--okbg:#e3f4e8;--warnbg:#fdf1d6;--badbg:#fdeaea;--info:#0b5cc4;--infobg:#e4effc;--sim:#7a35b0;--simbg:#f2e7fb}
 *{box-sizing:border-box}
 body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
 body.dirty{padding-bottom:6em}
@@ -63,7 +63,7 @@ main{max-width:1240px;margin:0 auto;padding:1.4em 1.2em 3em}
 /* Données */
 .tools{display:flex;flex-wrap:wrap;gap:.6em 1.2em;align-items:center;margin:0 0 1em}
 .tools input[type=search]{width:19em;max-width:100%}
-.grp{margin:0 0 1.2em}.grp>h2{margin:0 0 .35em}
+.undol{margin:0 0 1em}.grp{margin:0 0 1.2em}.grp>h2{margin:0 0 .35em}
 .dr{background:var(--panel);border:1px solid var(--line);border-bottom-width:0}
 .dr:first-of-type{border-radius:10px 10px 0 0}.dr:last-of-type{border-radius:0 0 10px 10px;border-bottom-width:1px}
 .dr:first-of-type:last-of-type{border-radius:10px}
@@ -131,10 +131,10 @@ body.dirty #toast{bottom:7em}
 <section id='donnees' class='tab'>
 <h1 data-i18n='tab_donnees'></h1><p class='lead' data-i18n='don_lead'></p>
 <div class='tools'><input type='search' id='flt' autocomplete='off'><small><span class='dot'></span><span data-i18n='leg_on'></span> &nbsp; <span class='dot o'></span><span data-i18n='leg_off'></span></small></div>
-<div id='don'></div></section>
+<p class='undol' hidden></p><div id='don'></div></section>
 <section id='appareils' class='tab'>
 <h1 data-i18n='tab_appareils'></h1><p class='lead' data-i18n='app_lead'></p>
-<div id='app'></div></section>
+<p class='undol' hidden></p><div id='app'></div></section>
 <section id='sim' class='tab'>
 <h1 data-i18n='tab_sim'></h1><p class='lead' data-i18n='sim_lead'></p>
 <div id='simsw' class='sw'></div><div id='simbody'></div></section>
@@ -165,7 +165,8 @@ v_load:['Lecture de l’état…','Reading status…'],
 v_settle:['Réglages enregistrés, prise en compte en cours…','Settings saved, taking effect…'],
 v_ok:['Tout fonctionne','Everything works'],v_warn1:['Ça fonctionne, avec un point à vérifier','Working, with one thing to check'],
 v_warn:['Ça fonctionne, avec {0} points à vérifier','Working, with {0} things to check'],
-v_lost:['Il manque des données','Some data is missing'],
+v_lost:['Il manque des données','Some data is missing'],v_hid:['Rien de nouveau à signaler','Nothing new to report'],
+v_start:['Démarrage : les appareils se présentent…','Starting up: devices are announcing themselves…'],
 v_dead:['Plus rien n’arrive du réseau','Nothing is coming from the network'],
 v_deadt:['Dernier message reçu il y a {0}.','Last message received {0} ago.'],v_never:['Aucun message reçu depuis le démarrage.','No message received since start-up.'],
 v_dead_real:['Vérifiez que le réseau NMEA 2000 est alimenté et que l’adaptateur est branché. La réception reprend toute seule.','Check that the NMEA 2000 network is powered and the adapter plugged in. Reception resumes by itself.'],
@@ -175,12 +176,15 @@ v_offt:['Aucun état n’est publié. Sur l’ordinateur du bord : systemctl sta
 v_frozen:['n2k-mux ne publie plus rien','n2k-mux has stopped publishing'],
 v_sub:['{0} reçues, {1} sur le réseau.','{0} received, {1} on the network.'],
 n_data:['donnée|données','data item|data items'],n_dev:['appareil|appareils','device|devices'],
-v_hidden:['{0} masqué(s)','{0} hidden'],v_show:['les revoir','show them'],
+v_hidden:['Points que vous avez masqués : {0}','Items you have hidden: {0}'],v_show:['les revoir','show them'],
 i_hide:['Ne plus signaler','Stop reporting'],i_open:['Voir le réglage','Open setting'],i_dev:['Voir l’appareil','Open device'],i_name:['Lui donner un nom','Name it'],
 i_abs:['{0} ne répond pas','{0} is not responding'],i_ign:['{0} est ignoré, mais des données comptent sur lui','{0} is ignored, but some data rely on it'],
 i_nodata:['{0} émet, mais sans mesure','{0} transmits, but without a measurement'],i_part:['{0} répond, mais ne fournit plus tout','{0} responds, but no longer provides everything'],
+i_mute:['{0} n’envoie plus aucune donnée','{0} no longer sends any data'],i_mute_t:['Dernier signe de vie il y a {0}.','Last sign of life {0} ago.'],
+i_never:['{0} n’a pas fourni tout ce qui est attendu','{0} has not provided everything expected'],i_never_t:['Rien reçu depuis le démarrage de n2k-mux : capteur débranché ou en panne ? Si {0} n’est pas censé fournir cette donnée, retirez-le de son réglage.','Nothing received since n2k-mux started: sensor unplugged or faulty? If {0} is not meant to provide this data, remove it from its setting.'],
+i_spare:['Il ne peut plus servir de secours pour : {0}.','It can no longer act as a backup for: {0}.'],i_ais:['Un récepteur AIS de moins : l’autre continue.','One AIS receiver fewer: the other one carries on.'],
 i_lost:['Plus de : {0}.','Missing: {0}.'],i_backup:['Un secours a pris le relais pour : {0}.','A backup took over for: {0}.'],
-i_partial:['Une seule sonde sur deux pour : {0}.','Fewer sensors than expected for: {0}.'],
+i_partial:['Il manque une sonde pour : {0}.','A sensor is missing for: {0}.'],
 i_nodata_t:['Par exemple un GPS qui n’a pas encore sa position.','For example a GPS with no fix yet.'],
 i_abs_t:['Est-il allumé ? S’il a été remplacé, donnez son nom au nouvel appareil.','Is it switched on? If it was replaced, give its name to the new device.'],
 i_new:['Appareil sans nom : {0}','Unnamed device: {0}'],i_new_t:['Il fournit : {0}. Donnez-lui un nom pour pouvoir choisir ses données.','It provides: {0}. Name it to be able to choose its data.'],
@@ -188,7 +192,7 @@ i_unset:['Reçues, mais aucune source choisie : {0}','Received, but no source ch
 i_unset_t:['Elles passent en NMEA 2000 mais ne sont pas converties en 0183.','They pass through on NMEA 2000 but are not converted to 0183.'],
 i_bus:['Le réseau NMEA 2000 est très chargé ({0} %)','The NMEA 2000 network is heavily loaded ({0} %)'],
 i_bus_t:['Au-delà de 80 %, des messages peuvent se perdre.','Above 80 %, messages may be lost.'],
-b_miss:['Pas reçu : {0}','Not received: {0}'],b_backup:['secours','backup'],b_cut:['coupé','cut off'],
+b_miss:['Pas reçu : {0}','Not received: {0}'],b_never:['Réglé d’avance, jamais reçu : {0}','Set in advance, never received: {0}'],b_backup:['secours','backup'],b_cut:['coupé','cut off'],
 l_bus:['Charge du réseau NMEA 2000','NMEA 2000 network load'],l_out:['Sortie NMEA 0183','NMEA 0183 output'],
 measured:['mesurée','measured'],estimated:['estimée','estimated'],
 l_fps:['{0} trames/s','{0} frames/s'],l_sps:['{0} phrases/s, hors AIS','{0} sentences/s, AIS excluded'],l_ref:['{0} % d’une liaison à {1} bauds','{0} % of a {1} baud link'],
@@ -212,9 +216,10 @@ o_out:['reçu, non retenu','received, not selected'],o_quiet:['muet depuis peu',
 w_one:['{0} est la seule source : s’il se tait, la donnée disparaît.','{0} is the only source: if it goes silent, the data disappears.'],
 w_prio:['{0} est utilisé tant qu’il fournit la donnée. S’il se tait plus de 5 secondes, {1} prend le relais ; {0} reprend la main dès son retour.','{0} is used as long as it provides the data. If it is silent for more than 5 seconds, {1} takes over; {0} takes back control as soon as it returns.'],
 w_none:['Sans source choisie, la donnée n’est pas convertie en 0183 ; en NMEA 2000 elle passe telle quelle, de tous les appareils.','With no source chosen, the data is not converted to 0183; on NMEA 2000 it passes through unchanged, from every device.'],
+w_none_ais:['Sans source choisie, l’AIS de tous les récepteurs passe, en 0183 comme en NMEA 2000.','With no source chosen, AIS from every receiver passes through, on 0183 and NMEA 2000 alike.'],
 w_min:['La valeur envoyée en 0183 est la plus petite : par sécurité, la moindre profondeur mesurée.','The value sent as 0183 is the smallest one: for safety, the shallowest depth measured.'],
 w_max:['La valeur envoyée en 0183 est la plus grande : une sonde hors de l’eau cesse de compter.','The value sent as 0183 is the largest one: a sensor out of the water stops counting.'],
-w_fus:['Chaque navire est suivi par la première source qui le voit, dans cet ordre ; aucun n’apparaît en double.','Each vessel is followed by the first source that sees it, in this order; none appears twice.'],
+w_fus:['En 0183, chaque navire n’est envoyé qu’une fois, par la première source de la liste qui le voit ; un récepteur hors liste passe en dernier. En NMEA 2000, tous les récepteurs de la liste sont transmis.','On 0183, each vessel is sent only once, by the first source in the list that sees it; an unlisted receiver comes last. On NMEA 2000, every receiver in the list is passed on.'],
 m_t:['Comment choisir ?','How to choose?'],m_priority:['Le premier de la liste qui fonctionne','The first in the list that works'],m_min:['La plus petite valeur (sécurité haut-fond)','The smallest value (shoal safety)'],m_max:['La plus grande valeur','The largest value'],m_fusion:['Fusionner, sans doublon','Merge, no duplicates'],m_noeff:['{0} (sans effet ici : équivaut au premier qui fonctionne)','{0} (no effect here: same as the first that works)'],
 out_n2k:['En NMEA 2000','As NMEA 2000'],out_n2k_t:['réseau local et port N2K','local network and N2K port'],
 out_0183:['En NMEA 0183, sous forme de :','As NMEA 0183, in the form of:'],out_none:['Pas d’équivalent NMEA 0183.','No NMEA 0183 equivalent.'],
@@ -222,8 +227,9 @@ rate:['au plus une toutes les','at most one every'],rate_ph:['libre','free'],rat
 also:['Ces envois sont communs avec : {0}.','These outputs are shared with: {0}.'],
 adv:['Réglages rares','Rarely used settings'],
 cut:['Couper complètement cette donnée','Cut this data off entirely'],cut_t:['Ni 0183 ni NMEA 2000, quelle que soit la source.','Neither 0183 nor NMEA 2000, whatever the source.'],
-is_cut:['Cette donnée est coupée : elle n’est envoyée nulle part.','This data is cut off: it is not sent anywhere.'],uncut:['La rétablir','Restore it'],
-tk:['Préfixe des phrases 0183 (« talker »)','0183 sentence prefix (“talker”)'],tk_t:['deux lettres ; vide = {0}','two letters; empty = {0}'],
+is_cut:['Cette donnée est coupée : elle n’est envoyée nulle part.','This data is cut off: it is not sent anywhere.'],uncut:['La rétablir','Restore it'],is_cut_ais:['L’AIS est coupé en NMEA 2000, mais part encore en 0183.','AIS is cut off on NMEA 2000, but still goes out on 0183.'],cut_ais:['Couper aussi en 0183','Cut off 0183 too'],
+tk:['Préfixe des phrases 0183 (« talker »)','0183 sentence prefix (“talker”)'],tk_t:['deux lettres ; vide = {0}','two letters; empty = {0}'],tk_bad:['Le préfixe compte deux caractères. Le précédent est gardé.','The prefix has two characters. The previous one is kept.'],
+same:['Appliquer le même ordre à : {0}','Apply the same order to: {0}'],folded:['Sans appareil propre, « {0} » suit de nouveau le réglage « {1} ».','With no device of its own, “{0}” follows the “{1}” setting again.'],
 vars:['Ce réglage couvre plusieurs variantes. En régler une à part :','This setting covers several variants. Set one apart:'],split:['Régler à part','Set apart'],
 tech:['{0} reçus depuis le démarrage, {1} par seconde','{0} received since start-up, {1} per second'],
 ais_split:['Régler chaque type de message AIS séparément','Set each AIS message type separately'],
@@ -234,7 +240,7 @@ a_here:['Sur le réseau','On the network'],a_gone:['Connus, mais absents du rés
 a_dev:['Appareil','Device'],a_name:['Nom','Name'],a_role:['À quoi il sert','What it is used for'],a_ign:['Ignorer','Ignore'],
 a_unk:['Appareil non identifié','Unidentified device'],a_unk_t:['Il n’a pas encore dit qui il est ; la question lui est reposée régulièrement.','It has not said what it is yet; it is asked again regularly.'],
 a_none:['Aucun appareil vu.','No device seen.'],a_pgns:['Tous ses messages','All its messages'],
-a_first:['Utilisé pour : {0}','Used for: {0}'],a_bk:['Secours pour : {0}','Backup for: {0}'],a_more:['Fournit aussi, sans être choisi : {0}','Also provides, not selected: {0}'],a_norole:['Rien pour l’instant.','Nothing yet.'],
+a_first:['Choisi pour : {0}','Chosen for: {0}'],a_nrx:['Pas reçu de lui en ce moment : {0}','Not received from it right now: {0}'],a_nrx0:['Rien de tout cela n’est reçu de lui en ce moment.','None of this is received from it right now.'],a_ign_ais:['Ses cibles AIS partent encore en 0183 : pour les arrêter, retirer VDM dans Données, AIS.','Its AIS targets still go out on 0183: to stop them, untick VDM in Data, AIS.'],a_bk:['Secours pour : {0}','Backup for: {0}'],a_more:['Fournit aussi, sans être choisi : {0}','Also provides, not selected: {0}'],a_norole:['Rien pour l’instant.','Nothing yet.'],
 a_ignlab:['ignorer','ignore'],a_ign_t:['Se règle par adresse réseau ({0}) : à refaire si l’appareil en change.','Set by network address ({0}): to be redone if the device changes address.'],
 a_sugg:['Le nommer {0}','Name it {0}'],a_repl:['Il remplace {0}','It replaces {0}'],a_replaced:['Il reprend le nom et les réglages de {0}.','It takes over the name and settings of {0}.'],
 a_forget:['Oublier','Forget'],a_forget_t:['le retire de tous les réglages','removes it from all settings'],
@@ -244,17 +250,19 @@ bad_empty:['Sans nom, il sort des réglages : {0}.','Without a name, it is dropp
 // Enregistrement
 s_n1:['Une modification non enregistrée','One unsaved change'],s_n:['{0} modifications non enregistrées','{0} unsaved changes'],s_bad:['Un nom d’appareil est à corriger avant d’enregistrer.','A device name must be fixed before saving.'],
 s_ok:['Enregistré et appliqué.','Saved and applied.'],s_noreload:['Enregistré, mais n2k-mux n’a pas pu être prévenu : redémarrez-le pour appliquer.','Saved, but n2k-mux could not be notified: restart it to apply.'],
-s_undo:['Revenir en arrière','Undo'],s_undone:['Réglages précédents rétablis.','Previous settings restored.'],
+s_undo:['Revenir en arrière','Undo'],s_undo2:['Rétablir les réglages d’avant {0}','Restore the settings from before {0}'],
+s_undirty:['Enregistrez ou annulez d’abord vos nouvelles modifications.','Save or discard your new changes first.'],s_umoved:['Rien n’a été rétabli : ces réglages sont ceux de l’autre mode (simulateur ou réseau réel).','Nothing was restored: these settings belong to the other mode (simulator or real network).'],s_uconf:['Rien n’a été rétabli : la configuration a changé depuis.','Nothing was restored: the configuration has changed since.'],s_undone:['Réglages précédents rétablis.','Previous settings restored.'],
 s_moved:['Rien n’a été enregistré : on est passé du simulateur au réseau réel, ou l’inverse, pendant vos modifications.','Nothing was saved: the simulator and the real network were swapped while you were editing.'],
 s_conf:['Rien n’a été enregistré : la configuration a été modifiée ailleurs entre-temps. Annulez pour repartir de la version à jour.','Nothing was saved: the configuration was changed elsewhere in the meantime. Discard to start from the current version.'],
 s_rej:['Refusé, ligne {0} : {1}','Rejected, line {0}: {1}'],err:['Erreur : {0}','Error: {0}'],
 d_src:['{0} : {1} au lieu de {2}','{0}: {1} instead of {2}'],d_none:['aucune source','no source'],
-d_mode:['{0} : {1}','{0}: {1}'],d_cut:['{0} : coupée','{0}: cut off'],d_uncut:['{0} : rétablie','{0}: restored'],
-d_n2k1:['{0} : envoyée en NMEA 2000','{0}: sent as NMEA 2000'],d_n2k0:['{0} : plus envoyée en NMEA 2000','{0}: no longer sent as NMEA 2000'],
+d_mode:['{0} : {1}','{0}: {1}'],d_cut:['{0} : envoi coupé partout','{0}: cut off everywhere'],d_uncut:['{0} : envoi rétabli','{0}: restored'],
+d_new:['{0} : réglage à part, avec {1}','{0}: set apart, with {1}'],d_par:['{0} : suit de nouveau « {1} »','{0}: follows “{1}” again'],
+d_n2k1:['{0} : envoi en NMEA 2000','{0}: sent to NMEA 2000'],d_n2k0:['{0} : arrêt de l’envoi en NMEA 2000','{0}: stops being sent to NMEA 2000'],
 d_0183:['{0} en 0183 : {1}','{0} as 0183: {1}'],d_0183n:['rien','nothing'],d_tk:['{0} : préfixe {1}','{0}: prefix {1}'],
 d_rate:['{0} : au plus une toutes les {1} s','{0}: at most one every {1} s'],d_rate0:['{0} : sans limite de rythme','{0}: no rate limit'],
 d_name:['{0} s’appellera {1}','{0} will be named {1}'],d_unname:['{0} n’aura plus de nom','{0} will no longer have a name'],d_repl:['{0} désignera {1}','{0} will refer to {1}'],
-d_forget:['{0} est oublié','{0} is forgotten'],d_ign1:['Adresse {0} : ignorée','Address {0}: ignored'],d_ign0:['Adresse {0} : de nouveau écoutée','Address {0}: listened to again'],d_other:['Mise en ordre de la configuration','Configuration tidied up'],
+d_forget:['{0} est oublié','{0} is forgotten'],d_ign1:['Ignorer {0}','Ignore {0}'],d_ign0:['Ne plus ignorer {0}','Stop ignoring {0}'],d_other:['Mise en ordre de la configuration','Configuration tidied up'],
 // Simulateur
 sim_lead:['Un bateau fictif pour essayer qtVlm ou les réglages sans matériel. Vous réglez le bateau, le vent et le courant ; tout le reste en est calculé. Chaque réglage s’applique tout de suite.','A fictitious boat to try qtVlm or the settings without hardware. You set the boat, the wind and the current; everything else is computed from them. Each setting applies immediately.'],
 sw_real:['Réseau réel','Real network'],sw_sim:['Simulateur','Simulator'],sw_mute:['Muet','Muted'],sw_talk:['Actif','Active'],
@@ -272,11 +280,11 @@ kn:['nds','kn'],min:['min','min'],total:['au total','in all'],about:['environ','
 m_fix:['fixe','fixed'],m_vary:['varie doucement','varies gently'],m_pilot:['suit le vent','follows the wind'],m_polar:['selon la polaire','from the polar'],
 pilot_t:['Pilote au vent : le bateau garde son angle au vent, le cap suit.','Wind pilot: the boat holds its wind angle, the heading follows.'],
 polar:['Polaire','Polar'],polar_none:['— choisir —','— choose —'],polar_bad:['illisible','unreadable'],polar_dir:['Fichiers de {0}','Files from {0}'],polar_nodir:['Dossier introuvable : {0}','Folder not found: {0}'],
-rnd:['Vent irrégulier, qui change par périodes','Shifty wind, changing in spells'],rnd_t:['La force et la direction ci-dessus deviennent la moyenne ; le vent passe d’une valeur à l’autre autour d’elle.','The speed and direction above become the average; the wind moves from one value to another around it.'],
+rnd:['Vent irrégulier, qui change par périodes','Shifting wind, changing every few minutes'],rnd_t:['La force et la direction ci-dessus deviennent la moyenne ; le vent passe d’une valeur à l’autre autour d’elle.','The speed and direction above become the average; the wind moves from one value to another around it.'],
 mob_b1:['Bouton MOB du bord','MOB button on board'],mob_b1t:['L’alarme vient de la table à cartes. Visible en NMEA 2000 seulement (PGN 127233).','The alarm comes from the chart table. Visible on NMEA 2000 only (PGN 127233).'],
 mob_b2:['Balise AIS de l’équipier','Crew AIS beacon'],mob_b2t:['La balise émet et apparaît comme cible AIS, en 0183 aussi. Sa position arrive après 15 à 45 s, le temps du GPS.','The beacon transmits and shows as an AIS target, in 0183 too. Its position comes after 15 to 45 s, once the GPS locks.'],
 mob_stop:['Arrêter l’alerte','Stop the alert'],mob_on:['Alerte en cours, point figé à {0}','Alert running, position frozen at {0}'],mob_wait:['balise sans position pour encore {0} s environ','beacon without position for about {0} s more'],
-seen:['Ce que voient les instruments','What the instruments see'],st_none:['Le simulateur ne tourne pas : rien à montrer.','The simulator is not running: nothing to show.'],
+seen:['Ce que voient les instruments','What the instruments see'],mob_off:['Disponible pendant une simulation.','Available during a simulation.'],st_none:['Le simulateur ne tourne pas : rien à montrer.','The simulator is not running: nothing to show.'],
 r_hdg:['Cap','Heading'],r_stw:['Vitesse surface','Speed through water'],r_cog:['Route fond','Course over ground'],r_sog:['Vitesse fond','Speed over ground'],r_tw:['Vent vrai','True wind'],r_twa:['Angle au vent vrai','True wind angle'],r_aw:['Vent apparent','Apparent wind'],r_cur:['Courant','Current'],
 r_more:['Détail du calcul','Calculation details'],r_ww:['Vent sur l’eau','Wind over water'],r_base:['Vent moyen réglé','Average wind set'],r_pos:['Position','Position'],
 r_how:['Route fond = marche sur l’eau + courant. Vent apparent = vent vrai − marche sur le fond. La polaire est lue avec le vent sur l’eau (vent vrai − courant).','Course over ground = motion through water + current. Apparent wind = true wind − motion over ground. The polar is read with the wind over water (true wind − current).'],
@@ -344,16 +352,22 @@ function val(p,d,v){if(!v||!v.length)return '';const a=v[0],b=v[1],h=x=>x!==null
 let ARB=null,BASE=null,BASEINI='',CFGERR='',LIVE={stats:null,bm:null,src:null},OPEN=new Set(),SPLIT=false,FLT='',ROWS=[],SETTLE=0;
 let UNDO=null,SAVING=false,FORCEOPEN='';
 function akey(p,d){return p+'|'+(d||'')}
+// Réglages déjà vus depuis l'ouverture de la page : ce qui a été reçu puis cesse
+// est une panne, jamais un réglage prévu d'avance.
+const SEEN=new Set();
+let STALE=false,FOC=null;   // redessin en attente ; où remettre le clavier
 const NEWK='\u0001';   // clé provisoire, dans les listes, d'un appareil nommé mais pas encore enregistré
-function mkUnit(A,p,d,rule){const ru=A.ru,off=(ru.no_0183||[]).indexOf(p)>=0,sm=(ru.sentences||[]).find(s=>s.pgn===p),tk=(ru.talkers||[]).find(t=>t.pgn===p);
+function mkUnit(A,p,d,rule){const ru=A.ru,off=(ru.no_0183||[]).indexOf(p)>=0,sm=(ru.sentences||[]).find(s=>s.pgn===p),tk=(ru.talkers||[]).find(t=>t.pgn===p),smT=sm?sm.types.map(t=>t.toUpperCase()):[];
  const same=A.units.find(u=>u.pgn===p);
  const u={pgn:p,disc:d||'',rule:!!rule,mode:rule?rule.mode:'priority',sel:rule?rule.sources.slice():[],types:typesOf(p),on:{},seen:false,obs:[],vars:[]};
  // Le nouveau réglage d'un PGN déjà présent en partage les envois, tels que modifiés.
  if(same){u.n2k=same.n2k;u.ign=same.ign;u.tk=same.tk;u.on=Object.assign({},same.on);}
  else{u.n2k=(ru.no_n2k||[]).indexOf(p)<0;u.ign=((ru.ignore&&ru.ignore.pgn)||[]).indexOf(p)>=0;u.tk=tk?tk.tk:'';
-  u.types.forEach(t=>{u.on[t]=!off&&(!sm||sm.types.indexOf(t)>=0);});}
+  u.types.forEach(t=>{u.on[t]=!off&&(!sm||smT.indexOf(t)>=0);});}
  A.units.push(u);return u;}
-function build(ru){ru=JSON.parse(JSON.stringify(ru));const A={ru:ru,talker:ru.talker||'II',rates:ru.rates||[],units:[]};
+function build(ru){ru=JSON.parse(JSON.stringify(ru));const A={ru:ru,talker:ru.talker||'II',rates:[],units:[]};
+ // Types sans casse, première ligne gagnante : comme config_rate_ms.
+ for(const r of ru.rates||[]){const t=r.type.toUpperCase();if(!A.rates.some(x=>x.type===t))A.rates.push({type:t,ms:r.ms});}
  A.sources=(ru.sources||[]).map(s=>({key:s.name,name:s.name,ident:s.ident}));
  A.igsrc=new Set((ru.ignore&&ru.ignore.src)||[]);
  for(const x of (ru.rules||[]))mkUnit(A,x.pgn,x.disc,x);
@@ -371,7 +385,7 @@ function attach(A,bm){if(!A)return false;let added=false;for(const u of A.units)
   let u=ruleFor(A,x.pgn,d);if(!u){u=mkUnit(A,x.pgn,d,null);added=true;}
   if(!u.seen){u.seen=true;added=true;}
   u.vars.push(d);
-  for(const s of x.sources){const o=u.obs.find(y=>y.src===s.src&&y.ident===s.ident),acc=s.status==='accept';
+  for(const s of x.sources){if(s.alive&&s.ident)SEEN.add(s.ident+'|'+akey(u.pgn,u.disc));const o=u.obs.find(y=>y.src===s.src&&y.ident===s.ident),acc=s.status==='accept';
    if(!o)u.obs.push({src:s.src,ident:s.ident||'',alive:!!s.alive,status:s.status,v:s.v,disc:d});
    else{if(acc&&s.alive&&!(o.alive&&o.status==='accept')){o.status='accept';o.v=s.v;o.disc=d;}o.alive=o.alive||!!s.alive;}}}
  A.units.sort((a,b)=>{const i=p=>{const k=GORD.indexOf(p);return k<0?99:k;};return i(a.pgn)-i(b.pgn)||a.pgn-b.pgn||a.disc.localeCompare(b.disc);});
@@ -388,17 +402,21 @@ const eff=u=>modesOf(u.pgn).indexOf(u.mode)>=0?u.mode:'priority';
 const using=o=>o&&o.alive&&o.status==='accept';
 // Une source peut émettre sans mesurer (GPS sans point). Sans objet si n2k-mux
 // ne publie pas les valeurs, ou pour un PGN qui n'en a pas.
-// Appareil présent qui n'a JAMAIS fourni ce réglage : message jamais émis depuis
-// le démarrage, ou variante absente alors que les autres arrivent (une règle
-// « vent magnétique » prévue d'avance). Ce n'est pas une panne.
-function never(A,u,k){const s=srcOf(A,k),d=s&&devOf(s.ident);if(!d||!here(d)||A.igsrc.has(d.src))return false;
- return !(d.pgns||[]).some(p=>p.pgn===u.pgn)||A.units.some(x=>x!==u&&x.pgn===u.pgn&&x.obs.some(o=>o.ident===d.ident&&o.alive));}
+// Appareil présent qui n'a JAMAIS fourni ce réglage. 'pgn' : message jamais émis
+// depuis le démarrage (capteur mort ?). 'var' : une variante seule manque alors
+// que les autres arrivent ; une règle « vent magnétique » prévue d'avance n'est
+// pas une panne. '' : il l'a fournie, ou il n'est pas là.
+function never(A,u,k){const s=srcOf(A,k),d=s&&devOf(s.ident);if(!d||!here(d)||A.igsrc.has(d.src))return '';
+ if(!(d.pgns||[]).some(p=>p.pgn===u.pgn))return 'pgn';
+ return !SEEN.has(d.ident+'|'+akey(u.pgn,u.disc))&&A.units.some(x=>x!==u&&x.pgn===u.pgn&&x.obs.some(o=>o.ident===d.ident&&o.alive))?'var':'';}
+// Au moins une donnée de l'appareil arrive-t-elle encore ?
+const sends=(A,id)=>A.units.some(u=>u.obs.some(o=>o.ident===id&&o.alive));
 const NOVAL=[130842];
 const mute=(u,o)=>!!(o&&o.v&&!o.v.length&&PGN2SENT[u.pgn]&&NOVAL.indexOf(u.pgn)<0);
 function state(A,u){if(u.ign)return 'cut';if(!u.sel.length)return u.obs.some(o=>o.alive)?'unset':'quiet';
  if(isAis(u.pgn))return u.obs.length?'ok':'quiet';
  const os=u.sel.map(k=>obsOf(A,u,k)),us=os.filter(using);
- if(!us.length)return u.sel.every(k=>never(A,u,k))?'quiet':'lost';if(us.every(o=>mute(u,o)))return 'nodata';
+ if(!us.length){const nv=u.sel.map(k=>never(A,u,k));return nv.every(x=>x==='var')?'quiet':nv.every(x=>x)?'never':'lost';}if(us.every(o=>mute(u,o)))return 'nodata';
  if(eff(u)!=='priority')return us.length<u.sel.length?'partial':'ok';
  return using(os[0])?'ok':'backup';}
 const best=(A,u)=>{const l=u.sel.map(k=>obsOf(A,u,k)).filter(using);
@@ -408,6 +426,16 @@ const uval=(A,u)=>{const o=best(A,u);return o?val(u.pgn,o.disc,o.v):'';};
 const rateOf=(A,t)=>{const r=A.rates.find(x=>x.type===t);return r?r.ms:0;};
 function setRate(t,ms){const a=ARB.rates,i=a.findIndex(x=>x.type===t);
  if(ms>0){if(i>=0)a[i].ms=ms;else a.push({type:t,ms:ms});}else if(i>=0)a.splice(i,1);}
+// Une variante sans plus aucun appareil n'écrit pas de règle : le daemon lui
+// applique la règle parente. L'écran doit le dire, pas « aucune source ».
+function fold(){for(const u of ARB.units.slice()){if(!u.rule||!u.disc||u.sel.length)continue;const i=ARB.units.indexOf(u);ARB.units.splice(i,1);
+  const p=ruleFor(ARB,u.pgn,u.disc);if(p&&p.rule)toast(T('folded',uname(u),uname(p)));else ARB.units.splice(i,0,u);}attach(ARB,LIVE.bm);}
+// Données que l'on règle d'ordinaire dans le même ordre.
+const FAM=[[129025,129026,129029,129539,129540,126992],[127250,127251,127257],[130306]];
+const reord=(x,u)=>{const l=x.sel.filter(k=>u.sel.indexOf(k)>=0).sort((a,b)=>u.sel.indexOf(a)-u.sel.indexOf(b));let i=0;return x.sel.map(k=>u.sel.indexOf(k)>=0?l[i++]:k);};
+function alike(u){const f=FAM.find(x=>x.indexOf(u.pgn)>=0),b=BASE.units.find(x=>x.pgn===u.pgn&&x.disc===u.disc);
+ if(!f||eff(u)!=='priority'||!b||b.sel.join()===u.sel.join())return [];
+ return ARB.units.filter(x=>x!==u&&!x.ign&&f.indexOf(x.pgn)>=0&&eff(x)==='priority'&&reord(x,u).join()!==x.sel.join());}
 // --- Écriture de l'INI -----------------------------------------------------
 // Reporte les noms dans la config. `shown` : identité → nom, pour les SEULS
 // appareils touchés. Une source configurée mais absente de `shown` est GARDÉE
@@ -417,7 +445,7 @@ function mergeSrcNames(ru,shown){const rn=new Map(),sources=[],done=new Set();
   if(shown.has(s.ident)){const v=shown.get(s.ident);rn.set(s.name,v);done.add(s.ident);if(v)sources.push({ident:s.ident,name:v});}
   else{rn.set(s.name,s.name);sources.push({ident:s.ident,name:s.name});}}
  for(const [id,v] of shown)if(!done.has(id)){rn.set(NEWK+id,v);if(v)sources.push({ident:id,name:v});}
- const rules=(ru.rules||[]).map(r=>({pgn:r.pgn,disc:r.disc,mode:r.mode,sources:[...new Set(r.sources.map(n=>rn.has(n)?rn.get(n):n).filter(Boolean))]}));
+ const rules=(ru.rules||[]).map(r=>({pgn:r.pgn,disc:r.disc,mode:r.mode,sources:[...new Set(r.sources.map(n=>rn.has(n)?rn.get(n):n[0]===NEWK?'':n).filter(Boolean))]}));
  return {sources:sources,rules:rules};}
 function genIni(talker,sources,rules,ignore,rates,no_n2k,no_0183,talkers,sentences){let o='[output]\ntalker = '+(talker||'II')+'\n';
  if(no_n2k&&no_n2k.length)o+='no_n2k = '+no_n2k.join(', ')+'\n';
@@ -446,6 +474,7 @@ function arbIni(A){A=A||ARB;const ru=A.ru||{},by=new Map();for(const u of A.unit
   new Map([...old.filter(s=>s.name!==s.key),...neu].map(s=>[s.ident,s.name])));
  const ign={src:[...A.igsrc].sort(num),pgn:us.filter(u=>u.ign).map(u=>u.pgn)};
  return genIni(A.talker,mg.sources,mg.rules,ign,A.rates,noN,noO,tks,sents);}
+const atAddr=(A,x)=>{const d=(LIVE.src||[]).find(y=>y.src===x&&here(y)),k=d&&keyOf(A,d.ident);return d?(k?lab(A,k):devLabel(d))+' ('+T('a_addr',x)+')':T('a_addr',x);};
 // Ce qui va changer, en clair : une phrase par modification.
 function changes(){const o=[],B=BASE,A=ARB;if(!A||!B)return o;
  for(const s of A.sources){const b=B.sources.find(x=>x.key===s.key),d=devOf(s.ident),m=d?(d.model||d.mfg||s.ident):s.ident;
@@ -453,18 +482,19 @@ function changes(){const o=[],B=BASE,A=ARB;if(!A||!B)return o;
   else{if(b.ident!==s.ident)o.push(T('d_repl',s.name,m+' ('+s.ident+')'));
    if(b.name!==s.name)o.push(s.name?T('d_name',b.name,s.name):T('d_unname',b.name));}}
  for(const b of B.sources)if(!A.sources.some(s=>s.key===b.key))o.push(T('d_forget',b.name));
- for(const x of A.igsrc)if(!B.igsrc.has(x))o.push(T('d_ign1',x));
- for(const x of B.igsrc)if(!A.igsrc.has(x))o.push(T('d_ign0',x));
+ for(const x of A.igsrc)if(!B.igsrc.has(x))o.push(T('d_ign1',atAddr(A,x)));
+ for(const x of B.igsrc)if(!A.igsrc.has(x))o.push(T('d_ign0',atAddr(A,x)));
  const ch=(X,u)=>u.sel.map(k=>lab(A,k)).filter(Boolean).join(', ')||T('d_none'),done=new Set(),ais=new Map();
  const say=(u,t)=>{if(isAis(u.pgn)){const k=t('AIS');ais.set(k,1);}else o.push(t(uname(u)));};
- for(const u of A.units){const b=B.units.find(x=>x.pgn===u.pgn&&x.disc===u.disc)||{sel:[],mode:'priority',n2k:u.n2k,ign:u.ign,tk:u.tk,on:u.on};
-  if(b.sel.join()!==u.sel.join())say(u,n=>T('d_src',n,ch(A,u),ch(B,b)));
+ for(const u of A.units){const b0=B.units.find(x=>x.pgn===u.pgn&&x.disc===u.disc),b=b0||{sel:[],mode:'priority',n2k:u.n2k,ign:u.ign,tk:u.tk,on:u.on};
+  if(!b0&&u.sel.length&&!isAis(u.pgn))say(u,n=>T('d_new',n,ch(A,u)));
+  else if(b.sel.join()!==u.sel.join())say(u,n=>T('d_src',n,ch(A,u),ch(B,b)));
   if(b.mode!==u.mode&&u.sel.length)say(u,n=>T('d_mode',n,T('m_'+u.mode).toLowerCase()));
   if(done.has(u.pgn))continue;done.add(u.pgn);const nm=t=>say(u,n=>t(isAis(u.pgn)?n:dname(u.pgn,'')));
   if(b.ign!==u.ign)nm(n=>T(u.ign?'d_cut':'d_uncut',n));if(b.n2k!==u.n2k)nm(n=>T(u.n2k?'d_n2k1':'d_n2k0',n));
   if(b.tk!==u.tk)nm(n=>T('d_tk',n,u.tk||A.talker));
-  if(u.types.some(t=>!!b.on[t]!==!!u.on[t]))nm(n=>T('d_0183',n,u.types.filter(t=>u.on[t]).join(', ')||T('d_0183n')));}
- for(const u of B.units)if(u.sel.length&&!A.units.some(x=>x.pgn===u.pgn&&x.disc===u.disc))say(u,n=>T('d_src',n,T('d_none'),ch(B,u)));
+  if(!(isAis(u.pgn)&&b.ign!==u.ign)&&u.types.some(t=>!!b.on[t]!==!!u.on[t]))nm(n=>T('d_0183',n,u.types.filter(t=>u.on[t]).join(', ')||T('d_0183n')));}
+ for(const u of B.units)if(u.sel.length&&!A.units.some(x=>x.pgn===u.pgn&&x.disc===u.disc)){const p=ruleFor(A,u.pgn,u.disc);say(u,n=>p&&p.rule?T('d_par',n,uname(p)):T('d_src',n,T('d_none'),ch(B,u)));}
  for(const t of new Set([...A.rates,...B.rates].map(r=>r.type))){const a=rateOf(A,t),b=rateOf(B,t);if(a!==b)o.push(a?T('d_rate',t,nf(a/1000,a%1000?(a%100?3:1):0)):T('d_rate0',t));}
  o.push(...ais.keys());return o;}
 const uname=u=>dname(u.pgn,u.disc);
@@ -473,7 +503,8 @@ function nameErr(s){const n=s.name;if(!n)return '';if(/[,:;#="\[\]\u0000-\u001f]
  if(new TextEncoder().encode(n).length>23)return T('bad_len');
  return ARB.sources.some(x=>x!==s&&x.name===n)?T('bad_dup'):'';}
 function touch(){if(!ARB)return;const l=arbIni()!==BASEINI?changes():null;DIRTY=!!l;if(l&&!l.length)l.push(T('d_other'));
- document.body.classList.toggle('dirty',DIRTY);$('#save').hidden=!DIRTY;if(!DIRTY)return;
+ document.body.classList.toggle('dirty',DIRTY);$('#save').hidden=!DIRTY;
+ document.querySelectorAll('.undol').forEach(e=>{const s=undoOk()&&!DIRTY;e.hidden=!s;if(s)patch(e,'<button class=lnk data-act=undo>'+T('s_undo2',UNDO.t)+'</button>');});if(!DIRTY)return;
  const bad=ARB.sources.some(s=>nameErr(s));$('#dosave').disabled=bad||SAVING;
  $('#savet').textContent=l.length>1?T('s_n',l.length):T('s_n1');
  patch($('#savel'),(bad?'<span class=tbad>'+T('s_bad')+'</span>':'')+'<ul>'+l.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>');}
@@ -483,17 +514,21 @@ function toast(t,err,btn){const e=$('#toast');e.className=err?'err':'';e.innerHT
 // La page renvoie la chaîne reçue avec les règles : après une bascule, le serveur
 // refuse d'écrire les réglages du simulateur dans la config réelle (ou l'inverse).
 async function postConfig(chain,body){const r=await fetch('/api/config',{method:'POST',headers:{'X-N2K-Mux':'1','X-N2K-Chain':chain},body:body});return r.json();}
-async function commit(ini,undo){SAVING=true;touch();try{const old=BASEINI,ch=ARB.ru.chain,now=await jget('/api/rules');
+// Retour arrière : seulement vers la chaîne et la config d'où il vient. Il écrit
+// des réglages entiers : après une bascule, ceux du simulateur iraient au réel.
+const hm=d=>('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+const undoOk=()=>!!(UNDO&&ARB&&ARB.ru.chain===UNDO.ch&&BASEINI===UNDO.aft);
+function undoLast(){if(!UNDO||!ARB)return;if(DIRTY){toast(T('s_undirty'),1);return;}if(!undoOk()){toast(T(ARB.ru.chain!==UNDO.ch?'s_umoved':'s_uconf'),1);return;}commit(UNDO.ini,1);}
+async function commit(ini,undo){const main=$('main');SAVING=true;main.inert=true;touch();try{const old=BASEINI,ch=ARB.ru.chain,base=JSON.stringify(BASE.ru),now=await jget('/api/rules');
   if(now.chain!==ch){toast(T('s_moved'),1);return;}
-  if(JSON.stringify(now)!==JSON.stringify(BASE.ru)){toast(T('s_conf'),1);return;}
+  if(JSON.stringify(now)!==base){toast(T('s_conf'),1);return;}
   const d=await postConfig(ch,ini);
   if(!d.ok){toast(d.chain?T('s_moved'):T('s_rej',d.line||'?',d.err||''),1);return;}
   DIRTY=false;SETTLE=Date.now()+8000;
-  // Un enregistrement est annulable tant qu'on n'a rien changé d'autre.
-  const back=undo?null:()=>{if(DIRTY){toast(T('s_conf'),1);return;}commit(old,1);};
   await loadArb();
-  toast(T(d.reload===false?'s_noreload':undo?'s_undone':'s_ok'),d.reload===false,back);
- }catch(e){toast(T('err',e&&e.message||e),1);}finally{SAVING=false;touch();}}
+  UNDO=undo||!ARB||ARB.ru.chain!==ch?null:{ini:old,ch:ch,aft:BASEINI,t:hm(new Date())};touch();
+  toast(T(d.reload===false?'s_noreload':undo?'s_undone':'s_ok'),d.reload===false,UNDO&&undoLast);
+ }catch(e){toast(T('err',e&&e.message||e),1);}finally{SAVING=false;main.inert=false;touch();}}
 $('#dosave').onclick=()=>commit(arbIni());
 $('#cancel').onclick=()=>loadArb();
 window.addEventListener('beforeunload',e=>{if(DIRTY){e.preventDefault();e.returnValue='';}});
@@ -503,64 +538,78 @@ async function loadArb(){try{const ru=await jget('/api/rules');CFGERR='';let bm=
  }catch(e){CFGERR=e.http===500?T('cfg_bad',e.message):'';if(!CFGERR)throw e;ARB=BASE=null;DIRTY=false;}
  touch();render();}
 // --- État ------------------------------------------------------------------
-const hidden=()=>{try{return JSON.parse(localStorage.getItem('hide')||'[]');}catch(e){return [];}};
+// Points masqués, par chaîne. Un masquage s'oublie dès que le problème cesse :
+// la même panne, plus tard, sera signalée.
+const HK=()=>'hide_'+(BASE?BASE.ru.chain:'real');
+const hidden=()=>{try{return JSON.parse(localStorage.getItem(HK())||'[]');}catch(e){return [];}};
 const devLabel=d=>(d.mfg&&d.model&&d.model.toLowerCase().indexOf(d.mfg.toLowerCase())===0?d.model:[d.mfg,d.model].filter(Boolean).join(' '))||d.ident||T('a_unk')+' ('+T('a_addr',d.src)+')';
 const gives=d=>[...new Set((d.pgns||[]).filter(p=>INFRA.indexOf(p.pgn)<0&&typesOf(p.pgn).length).map(p=>isAis(p.pgn)?'AIS':dname(p.pgn,'')))];
 // Points à vérifier, regroupés par appareil fautif : un appareil éteint donne
 // UNE alerte, pas une par donnée. sev 1 = à vérifier, 0 = pour information.
 function issues(){const A=BASE,L=[],by=new Map();if(!A)return L;
  // Plusieurs variantes d'une même donnée (vent apparent, vrai…) : un seul nom.
- const nm=u=>A.units.some(x=>x!==u&&x.pgn===u.pgn&&x.sel[0]===u.sel[0]&&['lost','nodata'].indexOf(state(A,x))>=0)?dname(u.pgn,''):uname(u);
- const add=(k,why,kind,u,x)=>{const id=why+'|'+k;if(!by.has(id))by.set(id,{k:k,why:why,lost:[],backup:[],partial:[]});{const l=by.get(id)[kind],n=x||(kind==='lost'?nm(u):uname(u));if(l.indexOf(n)<0)l.push(n);}by.get(id).u=u;};
- const why=(u,k)=>{const o=obsOf(A,u,k),s=srcOf(A,k),d=s&&devOf(s.ident);return o&&o.alive?'nodata':(d&&A.igsrc.has(d.src)?'ign':(d&&here(d)?'part':'abs'));};
+ const nm=u=>A.units.some(x=>x!==u&&x.pgn===u.pgn&&x.sel[0]===u.sel[0]&&['lost','nodata','never'].indexOf(state(A,x))>=0)?dname(u.pgn,''):uname(u);
+ const add=(k,why,kind,u,x)=>{const id=why+'|'+k;if(!by.has(id))by.set(id,{k:k,why:why,lost:[],backup:[],partial:[],spare:[],ais:[]});{const l=by.get(id)[kind],n=x||(kind==='lost'?nm(u):uname(u));if(l.indexOf(n)<0)l.push(n);}by.get(id).u=u;};
+ const why=(u,k)=>{const o=obsOf(A,u,k),s=srcOf(A,k),d=s&&devOf(s.ident);return o&&o.alive?'nodata':(!d||!here(d)?'abs':A.igsrc.has(d.src)?'ign':!sends(A,d.ident)?'mute':never(A,u,k)==='pgn'?'never':'part');};
+ const gone=k=>{const s=srcOf(A,k),d=s&&devOf(s.ident);return !!s&&!!LIVE.src&&(!d||!here(d));};
  for(const u of A.units){const st=state(A,u);
-  if(st==='lost'||st==='nodata')add(u.sel[0],st==='nodata'?'nodata':why(u,u.sel[0]),'lost',u);
-  else if(st==='backup'&&!never(A,u,u.sel[0])){const by2=u.sel.find(k=>using(obsOf(A,u,k)));add(u.sel[0],why(u,u.sel[0]),'backup',u,uname(u)+' ('+lab(A,by2)+')');}
-  else if(st==='partial')for(const k of u.sel)if(!using(obsOf(A,u,k))&&!never(A,u,k))add(k,why(u,k),'partial',u);}
+  // Secours disparu : pas une panne, mais autant le savoir avant d'en avoir besoin.
+  if(['ok','backup','lost','nodata'].indexOf(st)>=0&&eff(u)==='priority'&&!isAis(u.pgn))for(const k of u.sel.slice(1))if(!using(obsOf(A,u,k))&&gone(k))add(k,'abs','spare',u);
+  if(st==='lost'||st==='nodata'||st==='never')add(u.sel[0],st==='nodata'?'nodata':why(u,u.sel[0]),'lost',u);
+  else if(st==='backup'&&never(A,u,u.sel[0])!=='var'){const by2=u.sel.find(k=>using(obsOf(A,u,k)));add(u.sel[0],why(u,u.sel[0]),'backup',u,uname(u)+' ('+lab(A,by2)+')');}
+  else if(st==='partial')for(const k of u.sel)if(!using(obsOf(A,u,k))&&never(A,u,k)!=='var')add(k,why(u,k),'partial',u);}
+ // AIS : le silence des cibles ne prouve rien (mouillage désert) ; l'absence du récepteur, si.
+ const au=A.units.filter(u=>isAis(u.pgn)&&!u.ign&&u.sel.length),ak=[...new Set([].concat(...au.map(u=>u.sel)))];
+ for(const k of ak)if(gone(k))add(k,'abs',ak.every(gone)?'lost':'ais',au[0],'AIS');
  for(const x of by.values()){const n=lab(A,x.k),t=[];
-  for(const w of ['lost','backup','partial'])if(x[w].length)t.push(T('i_'+w,x[w].join(', ')));
+  const d=devOf((srcOf(A,x.k)||{}).ident),bad=x.lost.length+x.backup.length+x.partial.length+x.ais.length;
+  for(const w of ['lost','backup','partial','spare','ais'])if(x[w].length)t.push(T('i_'+w,x[w].join(', ')));
+  if(x.why==='never')t.push(T('i_never_t',n));if(x.why==='mute'&&d.age_s!==undefined)t.push(T('i_mute_t',ago(d.age_s)));
   if(x.why==='nodata')t.push(T('i_nodata_t'));if(x.why==='abs')t.push(T('i_abs_t'));
   // « part » : l'appareil répond, mais ne fournit plus cette donnée.
-  L.push({sev:1,lost:x.lost.length,id:x.why+x.k+[x.lost,x.partial].join(),t:T('i_'+x.why,n),x:t.join(' '),
-   b:x.why==='abs'||x.why==='ign'?['dev','i_dev',(srcOf(A,x.k)||{}).ident||'']:['row','i_open',akey(x.u.pgn,x.u.disc)]});}
+  L.push({sev:!bad||(x.why==='ign'&&!x.lost.length)?0:1,lost:x.lost.length,id:(x.why==='mute'?'abs':x.why)+x.k+[x.lost,x.partial,x.backup.length>0].join(),t:T('i_'+x.why,n),x:t.join(' '),
+   b:['abs','ign','mute'].indexOf(x.why)>=0?['dev','i_dev',(srcOf(A,x.k)||{}).ident||'']:['row','i_open',akey(x.u.pgn,x.u.disc)]});}
  for(const d of LIVE.src||[]){if(!d.ident||!here(d)||A.igsrc.has(d.src)||keyOf(A,d.ident))continue;const g=gives(d);if(!g.length)continue;
   L.push({sev:0,id:'new'+d.ident,t:T('i_new',devLabel(d)),x:T('i_new_t',g.join(', ')),b:['dev','i_name',d.ident]});}
- const un=A.units.filter(u=>PGN2SENT[u.pgn]&&state(A,u)==='unset'&&u.obs.some(o=>o.alive&&keyOf(A,o.ident)));
+ const un=A.units.filter(u=>PGN2SENT[u.pgn]&&!isAis(u.pgn)&&state(A,u)==='unset'&&u.obs.some(o=>o.alive&&keyOf(A,o.ident)));
  if(un.length)L.push({sev:0,id:'unset'+un.map(u=>akey(u.pgn,u.disc)).join(),t:T('i_unset',un.map(uname).join(', ')),x:T('i_unset_t'),b:['row','i_open',akey(un[0].pgn,un[0].disc)]});
  const s=LIVE.stats;if(s&&s.bus_load_pct>80)L.push({sev:1,id:'bus',t:T('i_bus',nf(s.bus_load_pct)),x:T('i_bus_t'),b:null});
- return L;}
+ return L.sort((a,b)=>b.sev-a.sev||!!b.lost-!!a.lost);}
 const ago=s=>s<90?nf(s)+' s':s<5400?nf(s/60)+' min':nf(s/3600)+' h';
 let ISS=[];
 // Le flux est-il mort ? Un débit nul ne le dit pas ; l'âge du dernier message, si.
 function flow(){const s=LIVE.stats;if(!s||s.last_msg_age_s===undefined)return LIVE.seen?'off':'wait';if(LIVE.frozen)return 'frozen';return s.last_msg_age_s<0||s.last_msg_age_s>10?'dead':'ok';}
-function drawEtat(){const f=flow(),A=BASE,v=$('#verdict');ISS=A?issues():[];const hid=hidden();
- const vis=ISS.filter(x=>hid.indexOf(x.id)<0),n=vis.filter(x=>x.sev).length,settle=Date.now()<SETTLE;let c='',h='',x='';
+function drawEtat(){const f=flow(),A=BASE,v=$('#verdict'),up=(LIVE.stats||{}).up_s,young=up!==undefined&&up<45;ISS=A?issues():[];let hid=hidden();
+ if(hid.length&&f==='ok'&&A&&!young&&LIVE.src&&LIVE.bm&&Date.now()>=SETTLE){const k=hid.filter(x=>ISS.some(i=>i.id===x));if(k.length<hid.length){hid=k;localStorage.setItem(HK(),JSON.stringify(k));}}
+ const vis=ISS.filter(x=>hid.indexOf(x.id)<0),n=vis.filter(x=>x.sev).length,mask=ISS.filter(x=>vis.indexOf(x)<0),start=young&&n>0,settle=Date.now()<SETTLE;let c='',h='',x='';
  if(CFGERR){c='bad';h=CFGERR;}
  else if(f==='wait'||!A)h=T('v_load');
  else if(f==='off'){c='bad';h=T('v_off');x=T('v_offt');}else if(f==='frozen'){c='bad';h=T('v_frozen');x=T('v_offt');}
  else if(f==='dead'){c='bad';h=T('v_dead');const a=LIVE.stats.last_msg_age_s;x=(a<0?T('v_never'):T('v_deadt',ago(a)))+' '+T(A.ru.chain==='sim'?'v_dead_sim':'v_dead_real');}
- else if(settle)h=T('v_settle');
+ else if(settle)h=T('v_settle');else if(start)h=T('v_start');
  else{const rx=A.units.filter(u=>typesOf(u.pgn).length&&!isAis(u.pgn)&&u.obs.some(o=>o.alive)).length;
-  c=n?'warn':'ok';h=vis.some(i=>i.lost)?T('v_lost'):n>1?T('v_warn',n):T(n?'v_warn1':'v_ok');x=T('v_sub',PL(rx,'n_data'),PL((LIVE.src||[]).filter(here).length,'n_dev'));}
- const run=f==='ok'&&!settle;v.className=c;
- patch(v,'<h1>'+esc(h)+'</h1><p>'+esc(x)+(run&&vis.length<ISS.length?' <small>'+T('v_hidden',ISS.length-vis.length)+' · <button class=lnk data-act=unhide>'+T('v_show')+'</button></small>':'')+'</p>');
+  const mk=!n&&mask.some(i=>i.sev);c=n?'warn':mk?'':'ok';h=mk?T('v_hid'):vis.some(i=>i.lost)?T('v_lost'):n>1?T('v_warn',n):T(n?'v_warn1':'v_ok');x=T('v_sub',PL(rx,'n_data'),PL((LIVE.src||[]).filter(here).length,'n_dev'));}
+ const run=f==='ok'&&!settle&&!start&&!CFGERR&&!!A;v.className=c;
+ patch(v,'<h1>'+esc(h)+'</h1><p>'+esc(x)+'</p>'+(run&&mask.length?'<p><small>'+esc(T('v_hidden',mask.map(i=>i.t).join(' ; ')))+' · </small><button class=lnk data-act=unhide>'+T('v_show')+'</button></p>':''));
  patch($('#issues'),run?vis.map(i=>'<div class=iss><div><span class="dot '+(i.sev?'w':'o')+'"></span><b>'+esc(i.t)+'</b><br><small>'+esc(i.x)+'</small></div><div class=b>'
   +(i.b?'<button data-act=go data-k="'+i.b[0]+'" data-v="'+esc(i.b[2])+'">'+T(i.b[1])+'</button>':'')+'<button data-act=hide data-v="'+esc(i.id)+'">'+T('i_hide')+'</button></div></div>').join(''):'');
  const cn=$('#cnt'),bad=f==='dead'||f==='off'||f==='frozen'||CFGERR;cn.hidden=!(bad||(run&&n));cn.textContent=bad?'!':n;
  drawBoard();drawLoad();}
+// Modèle de l'appareil derrière un nom court : six mois après, « SCX » ne dit rien.
+const mdl=(A,k)=>{const s=srcOf(A,k),d=s&&devOf(s.ident),l=d?devLabel(d):'';return l&&l!==lab(A,k)?l:'';};
 function drawBoard(){const A=BASE;if(!A){patch($('#board'),'');return;}let h='';const vals=[];
- for(const g of GRP){let r='',miss=[],aisN=0,aisS=new Set();
+ for(const g of GRP){let r='',miss=[],nev=[],aisN=0,aisS=new Set();
   for(const u of A.units){if(groupOf(u.pgn,u.disc)!==g)continue;const st=state(A,u);
    if(g==='ais'){if(u.obs.length){aisN++;u.obs.forEach(o=>{const k=keyOf(A,o.ident);if(k)aisS.add(lab(A,k));});}continue;}
-   if(st==='quiet')continue;if(st==='lost'){miss.push(uname(u));continue;}
+   if(st==='quiet'){if(u.sel.length)nev.push(uname(u));continue;}if(st==='lost'||st==='never'){miss.push(uname(u));continue;}
    const id='bv'+vals.length;vals.push([id,u,st]);
    r+='<button class=tile data-act=go data-k=row data-v="'+esc(akey(u.pgn,u.disc))+'"><span>'+esc(uname(u))+'</span><span class=v id='+id+'></span><small id='+id+'s style="grid-column:1/-1"></small></button>';}
   if(g==='ais'&&aisN)r='<button class=tile data-act=go data-k=grp data-v=ais><span>'+T('g_ais')+'</span><span class=v>'+[...aisS].map(esc).join(', ')+'</span></button>';
-  if(miss.length)r+='<div class=miss><small>'+esc(T('b_miss',miss.join(', ')))+'</small></div>';
+  if(miss.length)r+='<div class=miss><small>'+esc(T('b_miss',miss.join(', ')))+'</small></div>';if(nev.length)r+='<div class=miss><small>'+esc(T('b_never',nev.join(', ')))+'</small></div>';
   if(r)h+='<div class=card><h2>'+T('g_'+g)+'</h2>'+r+'</div>';}
  patch($('#board'),h);
  for(const [id,u,st] of vals){patch($('#'+id),esc(uval(A,u)||(st==='ok'||st==='backup'?T('rcv'):st==='cut'?'':'—')));const o=best(A,u),k=o&&keyOf(A,o.ident);
-  patch($('#'+id+'s'),st==='cut'?T('b_cut'):'<span class="dot '+(st==='ok'?'':st==='unset'?'o':'w')+'"></span>'+esc(st==='unset'?T('nosrc'):(k?lab(A,k):'')+(st==='backup'?' ('+T('b_backup')+')':st==='nodata'?' ('+T('o_nodata')+')':'')));}}
+  patch($('#'+id+'s'),st==='cut'?T('b_cut'):'<span class="dot '+(st==='ok'?'':st==='unset'?'o':'w')+'"></span>'+esc(st==='unset'?T('nosrc'):(k?lab(A,k)+(mdl(A,k)?' · '+mdl(A,k):''):'')+(st==='backup'?' ('+T('b_backup')+')':st==='nodata'?' ('+T('o_nodata')+')':'')));}}
 function drawLoad(){const s=LIVE.stats;if(!s||s.bus_load_pct===undefined){patch($('#load'),'');return;}
  const bar=p=>'<span class=bar><i style="width:'+Math.max(0,Math.min(100,p||0))+'%"></i></span>';
  patch($('#load'),'<small>'+T('l_bus')+bar(s.bus_load_pct)+nf(s.bus_load_pct,1)+' % ('+T(s.measured?'measured':'estimated')+'), '+T('l_fps',nf(s.frames_per_s))+'</small><small>'
@@ -568,28 +617,30 @@ function drawLoad(){const s=LIVE.stats;if(!s||s.bus_load_pct===undefined){patch(
 // --- Données ---------------------------------------------------------------
 // Une ligne = un réglage, sauf l'AIS : ses types de messages réglés à
 // l'identique n'en font qu'une, que l'on règle d'un seul geste.
-function rowsOf(A){const R=[],m=new Map();A.units.forEach((u,i)=>{if(!isAis(u.pgn)||SPLIT){R.push([i]);return;}
-  const k=[u.mode,u.sel.join(),u.ign,u.n2k,u.tk,u.on.VDM].join('|');if(m.has(k))m.get(k).push(i);else{const r=[i];m.set(k,r);R.push(r);}});return R;}
-const rkey=r=>akey(ARB.units[r[0]].pgn,ARB.units[r[0]].disc);
-const rname=r=>r.length>1?T('g_ais')+' ('+r.length+' types)':uname(ARB.units[r[0]]);
+// Les lignes tiennent les réglages eux-mêmes, pas leur rang : attach() en insère.
+function rowsOf(A){const R=[],m=new Map();A.units.forEach(u=>{if(!isAis(u.pgn)||SPLIT){R.push([u]);return;}
+  const k=[u.mode,u.sel.join(),u.ign,u.n2k,u.tk,u.on.VDM].join('|');if(m.has(k))m.get(k).push(u);else{const r=[u];m.set(k,r);R.push(r);}});return R;}
+const rkey=r=>akey(r[0].pgn,r[0].disc);
+const rname=r=>r.length>1?T('g_ais')+' ('+r.length+' types)':uname(r[0]);
 function chain(A,u){if(u.ign)return '<span class=tmut>'+T('b_cut')+'</span>';if(!u.sel.length)return '<span class=tmut>'+T('nosrc')+'</span>';const m=eff(u),j=m==='priority'?' <small>'+T('then')+'</small> ':' <small>+</small> ';
- return (m==='min'||m==='max'?'<small>'+T('m_'+m+'_s')+'</small> ':'')+u.sel.map(k=>{const o=obsOf(A,u,k),on=using(o);return '<span class="src'+(on?'':' off')+'"><span class="dot '+(on?(mute(u,o)?'w':''):'o')+'"></span>'+(on?'<b>':'')+esc(lab(A,k))+(on?'</b>':'')+'</span>';}).join(j);}
+ return (m==='min'||m==='max'?'<small>'+T('m_'+m+'_s')+'</small> ':'')+u.sel.map(k=>{const o=obsOf(A,u,k),on=using(o);return '<span class="src'+(on?'':' off')+'" title="'+esc(mdl(A,k))+'"><span class="dot '+(on?(mute(u,o)?'w':''):'o')+'"></span>'+(on?'<b>':'')+esc(lab(A,k))+(on?'</b>':'')+'</span>';}).join(j);}
 function obsTxt(u,k){const s=srcOf(ARB,k),o=obsOf(ARB,u,k),d=s&&devOf(s.ident);if(!s)return ['o',T('o_unk')];
  if(d&&ARB.igsrc.has(d.src))return ['o',T('o_ign')];if(!o)return ['o',T(d&&here(d)?'o_none':'o_abs')];const v=val(u.pgn,o.disc,o.v);
  if(!o.alive)return ['o',T(isAis(u.pgn)?'o_none':'o_quiet')];if(mute(u,o))return ['w',T('o_nodata')];
  return [o.status==='accept'?'':'o',T(o.status==='accept'?(eff(u)==='priority'?'o_used':'o_cmp'):o.status==='reject_priority'?'o_idle':'o_out')+(v?' · '+v:'')];}
-function editor(r,ri){const u=ARB.units[r[0]],D='data-r='+ri,P=new Set(r.map(i=>ARB.units[i].pgn)),m=eff(u);
+function editor(r,ri){const u=r[0],D='data-r='+ri,P=new Set(r.map(x=>x.pgn)),m=eff(u);
  let h='<div class=ed>';
- if(u.ign)return h+'<p class=w>'+T('is_cut')+' <button '+D+' data-act=ign data-f="ign'+ri+'">'+T('uncut')+'</button></p></div>';
+ if(u.ign){const half=isAis(u.pgn)&&u.on.VDM;return h+'<p class=w>'+T(half?'is_cut_ais':'is_cut')+' <button '+D+' data-act=ign data-f="ign'+ri+'">'+T('uncut')+'</button>'+(half?' <button '+D+' data-act=o183 data-ty=VDM>'+T('cut_ais')+'</button>':'')+'</p></div>';}
  // sources
- h+='<div><h3>'+T('e_src')+'</h3><ol class=sl>'+u.sel.map((k,i)=>'<li><span class=rk>'+(m==='min'||m==='max'?T('rk_all'):i?T('rkn',i):T('rk0'))+'</span><span class=g><b>'+esc(lab(ARB,k))+'</b> <small id=ob'+ri+'_'+i+'></small></span>'
+ h+='<div><h3>'+T('e_src')+'</h3><ol class=sl>'+u.sel.map((k,i)=>'<li><span class=rk>'+(m==='min'||m==='max'?T('rk_all'):i?T('rkn',i):T('rk0'))+'</span><span class=g><b>'+esc(lab(ARB,k))+'</b> <small>'+esc(mdl(ARB,k))+'</small><br><small id=ob'+ri+'_'+i+'></small></span>'
    +(m==='min'||m==='max'?'':'<button '+D+' data-act=mv data-i='+i+' data-d=-1 data-f="up'+ri+'_'+i+'" title="'+T('up')+'" aria-label="'+T('up')+'"'+(i?'':' disabled')+'>↑</button><button '+D+' data-act=mv data-i='+i+' data-d=1 data-f="dn'+ri+'_'+i+'" title="'+T('down')+'" aria-label="'+T('down')+'"'+(i<u.sel.length-1?'':' disabled')+'>↓</button>')
-   +'<button '+D+' data-act=rm data-i='+i+'>'+T('rm')+'</button></li>').join('')+'</ol>';
- const cand=ARB.sources.filter(s=>s.name&&!u.sel.some(k=>srcOf(ARB,k)===s)).map(s=>({k:s.key,n:s.name,on:r.some(i=>ARB.units[i].obs.some(o=>o.ident===s.ident))})).sort((a,b)=>b.on-a.on);
+   +'<button '+D+' data-act=rm data-i='+i+' data-f="rm'+ri+'_'+i+'">'+T('rm')+'</button></li>').join('')+'</ol>';
+ const cand=ARB.sources.filter(s=>s.name&&!u.sel.some(k=>srcOf(ARB,k)===s)).map(s=>({k:s.key,n:s.name,on:r.some(x=>x.obs.some(o=>o.ident===s.ident))})).sort((a,b)=>b.on-a.on);
  if(u.sel.length>=8)h+='<small>'+T('add_max')+'</small>';
  else if(cand.length)h+='<select '+D+' data-act=add data-f="add'+ri+'"><option value="">'+T('add')+'</option>'+cand.map(c=>'<option value="'+esc(c.k)+'">'+esc(c.n)+' ('+T(c.on?'add_on':'add_off')+')</option>').join('')+'</select>';
  const L=u.sel.map(k=>lab(ARB,k));
- h+='<p><small>'+esc(!L.length?T('w_none'):m==='min'?T('w_min'):m==='max'?T('w_max'):m==='fusion'?T('w_fus'):L.length>1?T('w_prio',L[0],L[1]):T('w_one',L[0]))+'</small></p>';
+ const al=alike(u);if(al.length)h+='<p><button '+D+' data-act=same data-f="same'+ri+'">'+esc(T('same',al.map(uname).join(', ')))+'</button></p>';
+ h+='<p><small>'+esc(!L.length?T(isAis(u.pgn)?'w_none_ais':'w_none'):m==='min'?T('w_min'):m==='max'?T('w_max'):m==='fusion'?T('w_fus'):L.length>1?T('w_prio',L[0],L[1]):T('w_one',L[0]))+'</small></p>';
  for(const o of u.obs)if(!keyOf(ARB,o.ident)){const d=devOf(o.ident)||{ident:o.ident,src:o.src};h+='<p><small>'+esc(T('unnamed',devLabel(d)))+'</small> <button class=lnk data-act=go data-k=dev data-v="'+esc(o.ident)+'">'+T('i_name')+'</button></p>';}
  const ml=modesOf(u.pgn);if(ml.length>1||ml.indexOf(u.mode)<0){const all=ml.indexOf(u.mode)<0?ml.concat(u.mode):ml;
   h+='<h3>'+T('m_t')+'</h3>'+all.map(x=>'<label class=opt><input type=radio name=md'+ri+' '+D+' data-act=mode data-f="md'+ri+x+'" value='+x+(u.mode===x?' checked':'')+'> '+(ml.indexOf(x)<0?T('m_noeff',T('m_'+x)):T('m_'+x))+'</label>').join('');}
@@ -599,7 +650,7 @@ function editor(r,ri){const u=ARB.units[r[0]],D='data-r='+ri,P=new Set(r.map(i=>
  else{h+='<div class=opt>'+T('out_0183')+'</div><table class=sent>'+u.types.map(t=>'<tr><td><label><input type=checkbox '+D+' data-act=o183 data-ty='+t+' data-f="o'+ri+t+'"'+(u.on[t]?' checked':'')+'><b>'+t+'</b> <small>'+(SENT[t]?SENT[t][LI()]:'')+'</small></label></td><td>'
    +(PGN2SENT[u.pgn]?'<small>'+T('rate')+'</small> <input type=number min=0 step=any data-act=rate data-ty='+t+' '+D+' aria-label="'+t+' : '+T('rate')+'" placeholder="'+T('rate_ph')+'" value="'+(rateOf(ARB,t)?rateOf(ARB,t)/1000:'')+'"> s':'')+'</td></tr>').join('')+'</table>';
   for(const t of u.types){const o=PGN2SENT[u.pgn]?[...new Set(ARB.units.filter(x=>x.pgn!==u.pgn&&x.types.indexOf(t)>=0&&(x.seen||x.sel.length)).map(x=>dname(x.pgn,'')))]:[];if(o.length)h+='<small>'+esc(T('rate_shared',t,o.join(', ')))+'</small><br>';}}
- const sib=ARB.units.filter((x,i)=>P.has(x.pgn)&&r.indexOf(i)<0);if(sib.length)h+='<small>'+esc(T('also',sib.map(uname).join(', ')))+'</small>';
+ const sib=ARB.units.filter(x=>P.has(x.pgn)&&r.indexOf(x)<0);if(sib.length)h+='<small>'+esc(T('also',sib.map(uname).join(', ')))+'</small>';
  // rare
  h+='</div><details class=w data-d="adv'+rkey(r)+'"'+(OPEN.has('adv'+rkey(r))?' open':'')+'><summary>'+T('adv')+'</summary>';
  h+='<label class=opt><input type=checkbox '+D+' data-act=ign data-f="ign'+ri+'">'+T('cut')+' <small>'+T('cut_t')+'</small></label>';
@@ -607,49 +658,54 @@ function editor(r,ri){const u=ARB.units[r[0]],D='data-r='+ri,P=new Set(r.map(i=>
  if(u.rule&&u.vars.length>1)h+='<div class=opt>'+T('vars')+' '+u.vars.filter(d=>d&&d!==u.disc).map(d=>'<button '+D+' data-act=split data-v="'+esc(d)+'">'+esc(dname(u.pgn,d))+'</button>').join(' ')+'</div>';
  if(isAis(u.pgn))h+='<label class=opt><input type=checkbox data-act=aissplit data-f=aissplit'+(SPLIT?' checked':'')+'>'+T('ais_split')+'</label>';
  return h+'<small id=te'+ri+'></small></details></div>';}
-const HAY=u=>[uname(u),PN[u.pgn]?PN[u.pgn].join(' '):'',u.pgn,u.disc,u.types.join(' '),u.types.map(t=>(SENT[t]||[]).join(' ')).join(' '),u.sel.map(k=>lab(ARB,k)).join(' '),T('g_'+groupOf(u.pgn,u.disc))].join(' ');
+// Autres mots sous lesquels on cherche une donnée, sigles et anglais compris.
+const SYN={129025:'gps lat lon',129026:'gps cog sog speed',129029:'gps altitude',129539:'gps dop precision',129540:'gps gnss',126992:'horloge utc clock time',127250:'compas compass hdg pilote pilot',127251:'rot lacet yaw gyro',127257:'roulis tangage roll pitch attitude',130842:'gyro roulis tangage lacet',
+130306:'anemometre anemometer girouette aerien windex aws awa tws twa twd',127245:'safran gouvernail helm pilote pilot',128259:'stw speedo speedometre loch speed',128267:'sonde sondeur sounder fond',128275:'trip milles sonde',129291:'set drift derive',130316:'thermometre thermometer sonde',130312:'thermometre',130314:'barometre barometer baro qnh'};
+const HAY=u=>[uname(u),PN[u.pgn]?PN[u.pgn].join(' '):'',u.pgn,u.disc,u.types.join(' '),u.types.map(t=>(SENT[t]||[]).join(' ')).join(' '),u.sel.map(k=>lab(ARB,k)+' '+mdl(ARB,k)).join(' '),SYN[u.pgn]||''].join(' ');
 const flat=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 function drawDon(){const box=$('#don');if(CFGERR||!ARB){patch(box,'<p class=tbad>'+esc(CFGERR||T('v_load'))+'</p>');return;}
  const act=document.activeElement,foc=act&&act.dataset&&act.dataset.f;
- ROWS=rowsOf(ARB);const sec={},put=(g,x)=>{(sec[g]=sec[g]||[]).push(x);},q=flat(FLT.trim());
- ROWS.forEach((r,ri)=>{const u=ARB.units[r[0]],k=rkey(r),g=groupOf(u.pgn,u.disc),op=OPEN.has(k);
-  if(q&&!r.some(i=>flat(HAY(ARB.units[i])).indexOf(q)>=0))return;
-  const p=[...new Set(r.map(i=>ARB.units[i].pgn))],out=u.types.filter(t=>u.on[t]);
-  put(q||g==='other'?g:r.some(i=>ARB.units[i].seen)||k===FORCEOPEN?g:'miss','<div class=dr data-k="'+esc(k)+'"><button class=drh data-act=open data-v="'+esc(k)+'" data-f="h'+esc(k)+'" aria-expanded='+op+'><span class=dn><b>'+esc(rname(r))+'</b><small>'+(p.length>1?'PGN '+p[0]+'…':'PGN '+p[0])+(out.length&&!u.ign?' · '+out.join(', '):'')+'</small></span><span class=v id=dv'+ri+'></span><span class=c id=dc'+ri+'></span><span class=o><small>'+(u.ign?'':[u.n2k?'N2K':'',out.length&&u.sel.length?'0183':''].filter(Boolean).join(' + ')||'—')+'</small></span><span class=e>'+T(op?'close':'edit')+'</span></button>'+(op?editor(r,ri):'')+'</div>');});
+ STALE=false;ROWS=rowsOf(ARB);const sec={},put=(g,x)=>{(sec[g]=sec[g]||[]).push(x);},q=flat(FLT.trim());
+ ROWS.forEach((r,ri)=>{const u=r[0],k=rkey(r),g=groupOf(u.pgn,u.disc),op=OPEN.has(k);
+  if(q&&!r.some(x=>flat(HAY(x)).indexOf(q)>=0))return;
+  const p=[...new Set(r.map(x=>x.pgn))],out=u.types.filter(t=>u.on[t]);
+  put(q||g==='other'?g:r.some(x=>x.seen)||k===FORCEOPEN?g:'miss','<div class=dr data-k="'+esc(k)+'"><button class=drh data-act=open data-v="'+esc(k)+'" data-f="h'+esc(k)+'" aria-expanded='+op+'><span class=dn><b>'+esc(rname(r))+'</b><small>'+(p.length>1?'PGN '+p[0]+'…':'PGN '+p[0])+(out.length&&!u.ign?' · '+out.join(', '):'')+'</small></span><span class=v id=dv'+ri+'></span><span class=c id=dc'+ri+'></span><span class=o><small>'+(u.ign?'':[u.n2k?'N2K':'',out.length&&u.sel.length?'0183':''].filter(Boolean).join(' + ')||'—')+'</small></span><span class=e>'+T(op?'close':'edit')+'</span></button>'+(op?editor(r,ri):'')+'</div>');});
  let h='';for(const g of GRP)if(sec[g])h+='<div class=grp id=g_'+g+'><h2>'+T('g_'+g)+'</h2>'+sec[g].join('')+'</div>';
  if(!h&&!q)h='<p>'+T('don_empty')+'</p>';
  for(const g of ['miss','other'])if(sec[g])h+='<details class=grp data-d="'+g+'"'+(OPEN.has(g)||q?' open':'')+'><summary><b>'+T('g_'+g)+'</b> ('+sec[g].length+')</summary>'+sec[g].join('')+'</details>';
  if(!h)h='<p>'+esc(T('don_none',FLT.trim()))+'</p>';
  box._h=null;patch(box,h);liveDon();
- if(foc){const e=[...document.querySelectorAll('#don [data-f]')].find(x=>x.dataset.f===foc);if(e)e.focus();}}
+ // Le clavier suit ce qu'on vient de déplacer ; à défaut, le contrôle d'avant.
+ const want=(FOC||[]).concat(foc||[]);FOC=null;if(want.length){const all=[...document.querySelectorAll('#don [data-f]')];for(const w of want){const e=all.find(x=>x.dataset.f===w&&!x.disabled);if(e){e.focus();break;}}}}
 // Cellules vivantes seulement : la saisie en cours n'est jamais touchée.
 function liveDon(){if(!ARB)return;const s=LIVE.stats,hz={};for(const p of (s&&s.pgns)||[])hz[p.pgn]=p;
- ROWS.forEach((r,ri)=>{if(!$('#dv'+ri))return;const u=ARB.units[r[0]],live=r.map(i=>ARB.units[i]).find(x=>x.obs.length)||u;
+ ROWS.forEach((r,ri)=>{if(!$('#dv'+ri))return;const u=r[0],live=r.find(x=>x.obs.length)||u;
   patch($('#dv'+ri),u.ign?'':esc(uval(ARB,live)||''));patch($('#dc'+ri),chain(ARB,isAis(u.pgn)?Object.assign({},live,{sel:u.sel}):live));
   u.sel.forEach((k,i)=>{const e=$('#ob'+ri+'_'+i);if(!e)return;const x=obsTxt(live,k);patch(e,'<span class="dot '+x[0]+'"></span>'+esc(x[1]));});
-  const t=$('#te'+ri);if(t){let n=0,f=0;for(const p of new Set(r.map(i=>ARB.units[i].pgn)))if(hz[p]){n+=hz[p].total;f+=hz[p].hz;}patch(t,'PGN '+[...new Set(r.map(i=>ARB.units[i].pgn))].join(', ')+(u.disc?' / '+esc(u.disc):'')+' · '+T('tech',n,nf(f,1)));}});}
+  const t=$('#te'+ri);if(t){let n=0,f=0;for(const p of new Set(r.map(x=>x.pgn)))if(hz[p]){n+=hz[p].total;f+=hz[p].hz;}patch(t,'PGN '+[...new Set(r.map(x=>x.pgn))].join(', ')+(u.disc?' / '+esc(u.disc):'')+' · '+T('tech',n,nf(f,1)));}});}
 const redo=()=>{drawDon();touch();};
-function edit(e,t){const d=t.dataset,a=d.act,r=ROWS[+d.r]||[],us=r.map(i=>ARB.units[i]),P=new Set(us.map(u=>u.pgn));
+function edit(e,t){const d=t.dataset,a=d.act,us=ROWS[+d.r]||[],P=new Set(us.map(u=>u.pgn));
  const all=ARB.units.filter(u=>P.has(u.pgn));   // N2K, 0183, talker, coupure : le PGN entier
  const sel=f=>us.forEach(u=>{f(u.sel);});
- if(a==='mv')sel(s=>{const i=+d.i,j=i+ +d.d;if(j>=0&&j<s.length){const x=s[i];s[i]=s[j];s[j]=x;}});
- else if(a==='rm')sel(s=>s.splice(+d.i,1));
+ if(a==='mv')sel(s=>{const i=+d.i,j=i+ +d.d;if(j>=0&&j<s.length){const x=s[i];s[i]=s[j];s[j]=x;FOC=[(j<i?'up':'dn')+d.r+'_'+j,(j<i?'dn':'up')+d.r+'_'+j];}});
+ else if(a==='rm'){const k=rkey(us);sel(s=>s.splice(+d.i,1));fold();FOC=['rm'+d.r+'_'+d.i,'rm'+d.r+'_'+(d.i-1),'add'+d.r,'h'+k];}
+ else if(a==='same'){for(const x of alike(us[0]))x.sel=reord(x,us[0]);FOC=['up'+d.r+'_1'];}
  else if(a==='add'){if(!t.value)return;sel(s=>{if(s.length<8&&s.indexOf(t.value)<0)s.push(t.value);});}
  else if(a==='mode')us.forEach(u=>{u.mode=t.value;});
  else if(a==='n2k')all.forEach(u=>{u.n2k=t.checked;});
  else if(a==='o183')all.forEach(u=>{u.on[d.ty]=t.checked;});
- else if(a==='ign'){const v=!us[0].ign;all.forEach(u=>{u.ign=v;});}
+ else if(a==='ign'){const v=!us[0].ign;all.forEach(u=>{u.ign=v;if(isAis(u.pgn))u.on.VDM=!v;});}   // --ais-json ne lit pas [ignore]
  else if(a==='split'){const u=us[0],n=mkUnit(ARB,u.pgn,d.v,{mode:u.mode,sources:u.sel});attach(ARB,LIVE.bm);OPEN.add(akey(n.pgn,n.disc));}
  else if(a==='aissplit')SPLIT=t.checked;
  // Champs de texte : pas de redessin, le curseur est déjà parti ailleurs.
  else if(a==='rate'){setRate(d.ty,Math.round((parseFloat((''+t.value).replace(',','.'))||0)*1000));touch();return;}
- else if(a==='tk'){const v=(t.value||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');t.value=v;all.forEach(u=>{u.tk=v;});touch();return;}
+ else if(a==='tk'){const v=(t.value||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');if(v.length===1){t.value=us[0].tk||'';toast(T('tk_bad'),1);return;}t.value=v;all.forEach(u=>{u.tk=v;});touch();return;}
  else return;redo();}
 // --- Appareils -------------------------------------------------------------
-function roles(k){const f=[],b=[];for(const u of ARB.units){const i=u.sel.findIndex(x=>srcOf(ARB,x)===k);if(i<0)continue;const n=isAis(u.pgn)?'AIS':uname(u),l=i&&eff(u)==='priority'||i&&isAis(u.pgn)?b:f;if(l.indexOf(n)<0)l.push(n);}return [f,b];}
+function roles(k){const f=[],b=[],z=[];for(const u of ARB.units){const i=u.sel.findIndex(x=>srcOf(ARB,x)===k);if(i<0)continue;const s=srcOf(ARB,u.sel[i]),d=s&&devOf(s.ident),n=isAis(u.pgn)?'AIS':uname(u),l=i&&eff(u)==='priority'||i&&isAis(u.pgn)?b:f;if(l.indexOf(n)<0)l.push(n);if(!isAis(u.pgn)&&d&&here(d)&&!u.ign&&!u.obs.some(o=>o.ident===d.ident&&o.alive))z.push(n);}return [f,b,z];}
 // Ce que l'appareil fournit sans figurer dans la liste de la donnée.
 function extra(id){const o=[];for(const u of ARB.units)if(typesOf(u.pgn).length&&u.obs.some(x=>x.ident===id&&x.alive)&&!u.sel.some(k=>(srcOf(ARB,k)||{}).ident===id)){const n=isAis(u.pgn)?'AIS':uname(u);if(o.indexOf(n)<0)o.push(n);}return o;}
-const roleHtml=(s,id)=>{const r=s&&s.name?roles(s):[[],[]],o=[],x=extra(id);if(r[0].length)o.push(esc(T('a_first',r[0].join(', '))));if(r[1].length)o.push('<small>'+esc(T('a_bk',r[1].join(', ')))+'</small>');if(x.length)o.push('<small>'+esc(T('a_more',x.join(', ')))+'</small>');return o.join('<br>')||'<small>'+T('a_norole')+'</small>';};
+const roleHtml=(s,id)=>{const r=s&&s.name?roles(s):[[],[],[]],o=[],x=extra(id);if(r[0].length)o.push(esc(T('a_first',r[0].join(', '))));if(r[1].length)o.push('<small>'+esc(T('a_bk',r[1].join(', ')))+'</small>');if(r[2].length)o.push('<small>'+esc(r[2].length===r[0].length+r[1].length?T('a_nrx0'):T('a_nrx',r[2].join(', ')))+'</small>');if(x.length)o.push('<small>'+esc(T('a_more',x.join(', ')))+'</small>');return o.join('<br>')||'<small>'+T('a_norole')+'</small>';};
 function suggest(d){const base=(d.model||d.mfg||'').toUpperCase().normalize('NFD').replace(/[^A-Z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,12);if(!base)return '';let n=base,i=2;while(ARB.sources.some(s=>s.name===n))n=base+'_'+i++;return n;}
 let APPK='';
 const appKey=()=>(LIVE.src||[]).map(d=>d.src+d.ident+here(d)).join()+'#'+(ARB?ARB.sources.map(s=>s.key+s.ident).join():'');
@@ -671,24 +727,28 @@ function drawApp(){const box=$('#app');if(CFGERR||!ARB){patch(box,'<p class=tbad
   h+='</table></div>';}
  // Adresses ignorées dont l'appareil n'est plus là : sinon, invisibles d'ici.
  const orph=[...ARB.igsrc].filter(x=>!L.some(d=>d.src===x));
- if(orph.length)h+='<p>'+orph.map(x=>'<label class=opt><input type=checkbox data-act=igs data-src='+x+' checked>'+T('d_ign1',x)+'</label>').join('')+'</p>';
+ if(orph.length)h+='<p>'+orph.map(x=>'<label class=opt><input type=checkbox data-act=igs data-src='+x+' checked>'+T('d_ign1',atAddr(ARB,x))+'</label>').join('')+'</p>';
  box._h=null;patch(box,h);liveApp();}
 function liveApp(){if(!ARB)return;const absent=ARB.sources.filter(s=>s.name&&!here(devOf(s.ident)));
  document.querySelectorAll('#app .ro').forEach(e=>patch(e,roleHtml(ARB.sources.find(s=>s.ident===e.dataset.id),e.dataset.id)));
- document.querySelectorAll('#app .ig').forEach(e=>patch(e,ARB.igsrc.has(+e.dataset.src)?'<small class=twarn>'+esc(T('a_ign_t',e.dataset.src))+'</small>':''));
+ document.querySelectorAll('#app .ig').forEach(e=>{const x=+e.dataset.src,d=(LIVE.src||[]).find(y=>y.src===x);
+  patch(e,ARB.igsrc.has(x)?'<small class=twarn>'+esc(T('a_ign_t',x)+(d&&((d.pgns||[]).some(p=>isAis(p.pgn))||ARB.units.some(u=>isAis(u.pgn)&&u.sel.some(k=>(srcOf(ARB,k)||{}).ident===d.ident)))?' '+T('a_ign_ais'):''))+'</small>':'');});
  document.querySelectorAll('#app .sg').forEach(e=>{const id=e.dataset.id,s=ARB.sources.find(x=>x.ident===id),d=devOf(id),b=s&&BASE.sources.find(x=>x.key===s.key);let h='';
   const er=s?nameErr(s):'';const inp=document.getElementById('nm_'+id);if(inp)inp.classList.toggle('bad',!!er);
   if(er)h='<small class=tbad>'+er+'</small>';
   else if(b&&b.ident!==id)h='<small class=tok>'+esc(T('a_replaced',b.name))+'</small>';
-  else if(b&&!s.name){const r=roles(s);const l=r[0].concat(r[1]);if(l.length)h='<small class=twarn>'+esc(T('bad_empty',l.join(', ')))+'</small>';}
-  else if(d&&(!s||!s.name)&&gives(d).length){const n=suggest(d);h=(n?'<button data-act=sugg data-v="'+esc(n)+'" data-id="'+esc(id)+'">'+esc(T('a_sugg',n))+'</button>':'')+absent.map(x=>'<button data-act=repl data-v="'+esc(x.key)+'" data-id="'+esc(id)+'">'+esc(T('a_repl',x.name))+'</button>').join('');}
+  else{const r=s?roles(s):[[],[]],l=r[0].concat(r[1]),nm=s&&s.name;if(b&&!nm&&l.length)h='<small class=twarn>'+esc(T('bad_empty',l.join(', ')))+'</small>';
+   // « Il remplace » : tout appareil qui ne sert encore à rien, déjà nommé ou non.
+   if(d&&here(d)&&gives(d).length&&(!nm||!l.length)){const n=nm?'':suggest(d);h+=(n?'<button data-act=sugg data-v="'+esc(n)+'" data-id="'+esc(id)+'">'+esc(T('a_sugg',n))+'</button>':'')+absent.map(x=>'<button data-act=repl data-v="'+esc(x.key)+'" data-id="'+esc(id)+'">'+esc(T('a_repl',x.name))+'</button>').join('');}}
   patch(e,h);});}
 function setName(id,n){let s=ARB.sources.find(x=>x.ident===id);n=n.trim();
  if(!s){if(!n)return;s={key:NEWK+id,name:'',ident:id};ARB.sources.push(s);}
  s.name=n;if(!n&&s.key[0]===NEWK&&!ARB.units.some(u=>u.sel.indexOf(s.key)>=0))ARB.sources.splice(ARB.sources.indexOf(s),1);
  APPK=appKey();liveApp();touch();}
 // Un appareil neuf reprend le nom, donc toutes les règles, d'un appareil absent.
-function replaceDev(id,key){const o=ARB.sources.find(s=>s.key===key);if(!o)return;ARB.sources=ARB.sources.filter(s=>s===o||s.ident!==id);o.ident=id;attach(ARB,LIVE.bm);drawApp();touch();}
+function replaceDev(id,key){const o=ARB.sources.find(s=>s.key===key);if(!o)return;const x=ARB.sources.find(s=>s!==o&&s.ident===id);
+ if(x)ARB.units.forEach(u=>{u.sel=u.sel.filter(k=>srcOf(ARB,k)!==x);});   // sinon son ancien nom resterait dans les règles
+ ARB.sources=ARB.sources.filter(s=>s!==x);o.ident=id;fold();drawApp();touch();}
 // --- Simulateur ------------------------------------------------------------
 // Six entrées ; le reste est CALCULÉ par n2k-sim, qui le republie (SIM.state).
 const SIMF={hdg:[0,359,1],stw:[0,20,.1],twd:[0,359,1],tws:[0,60,.5],set:[0,359,1],drift:[0,6,.1]};
@@ -742,6 +802,8 @@ function simLock(){for(const k in SIMF){const f=$('#sm_'+k).value!=='fix',c=$('#
 // Le point MOB est FIGÉ à l'instant du déclenchement : le bateau, lui, continue.
 function drawMob(){const b1=$('#mob1'),b2=$('#mob2');if(!b1||!SIM)return;const m=SIM.mob|0,st=SIM.state||{};
  b1.textContent=T(m===1?'mob_stop':'mob_b1');b1.className=m===1?'on':'';b2.textContent=T(m===2?'mob_stop':'mob_b2');b2.className=m===2?'on':'';
+ // Hors simulation, déclencher ferait démarrer la prochaine en alerte.
+ b1.disabled=!SIM.running&&m!==1;b2.disabled=!SIM.running&&m!==2;b1.title=b2.title=SIM.running?'':T('mob_off');
  patch($('#mob_st'),m&&st.mob?'<b class=tbad>'+esc(T('mob_on',dm(st.mob_lat,'N','S')+' '+dm(st.mob_lon,'E',lang==='fr'?'O':'W')))+'</b>'+(st.mob_fix?'':'<br><small>'+T('mob_wait',Math.round(st.mob_fix_s||0))+'</small>'):'');}
 const CO={hdg:'var(--fg)',cog:'var(--ok)',tw:'var(--info)',aw:'var(--warn)',cur:'var(--sim)'};
 function drawState(){drawMob();liveCtl();const st=(SIM&&SIM.state)||{},e=$('#sim_state'),R=$('#rose');if(!e)return;
@@ -768,7 +830,9 @@ function simBody(){const m=k=>$('#sm_'+k).value;let t='enabled = '+((simChain()?
 // Un geste de curseur produit beaucoup d'événements : on n'écrit qu'une fois la
 // main relâchée (250 ms sans changement).
 function pushSim(){clearTimeout(simTimer);simTimer=setTimeout(sendSim,250);}
-async function sendSim(){simTimer=null;try{const r=await fetch('/api/sim',{method:'POST',headers:{'X-N2K-Mux':'1'},body:simBody()}),d=await r.json();
+// L'état de la chaîne se relit juste avant : onglet resté caché pendant une bascule
+// faite ailleurs, un curseur bougé relancerait la simulation.
+async function sendSim(){simTimer=null;try{if(!switching()){const s=await jget('/api/sim');SIM.running=s.running;}const r=await fetch('/api/sim',{method:'POST',headers:{'X-N2K-Mux':'1'},body:simBody()}),d=await r.json();
   if(!d.ok)SIMMSG=[T('err',d.err||''),1];else if(d.cmd<0){SIMMSG=[T('sw_err'),1];swAt=0;}else SIMMSG=['',0];
  }catch(e){SIMMSG=[T('err',e&&e.message||e),1];}drawSw();if(SIMMSG[1])toast(SIMMSG[0],1);}
 // --- Rafraîchissement ------------------------------------------------------
@@ -784,14 +848,14 @@ async function poll(){if(busy||document.hidden===true)return;busy=true;try{
  if(swAt&&SIM){if(SIM.running===swWant)swAt=0;else if(Date.now()-swAt>=20000){swAt=0;SIMMSG=[T('sw_late'),1];}}
  // La chaîne a changé : la config éditée n'est plus la bonne.
  const mv=ARB&&SIM&&ARB.ru.chain!==(SIM.running?'sim':'real');
- if(!ARB||mv){if(mv&&DIRTY)toast(T('s_moved'),1);if(mv)DIRTY=false;await loadArb();}
+ if(!ARB||mv){if(mv){if(DIRTY)toast(T('s_moved'),1);else $('#toast').hidden=true;DIRTY=false;}await loadArb();}
  attach(BASE,LIVE.bm);const add=attach(ARB,LIVE.bm);live(add);
 }catch(e){if(++lost>1){const b=$('#bandnet');b.textContent=T('net_lost',new Date(okAt).toLocaleTimeString());b.hidden=false;}busy=false;return;}
  $('#bandnet').hidden=true;busy=false;}
-const typing=id=>{const a=document.activeElement;return !!(a&&a.closest&&a.closest(id)&&/^(INPUT|SELECT)$/.test(a.tagName));};
+const typing=id=>{const a=document.activeElement;return !!(a&&a.closest&&a.closest(id)&&(a.tagName==='SELECT'||a.tagName==='INPUT'&&!/^(checkbox|radio)$/.test(a.type)));};
 function live(add){const s=!!(SIM&&SIM.running),m=$('#mode');$('#bandsim').hidden=!s;m.hidden=!SIM;m.className='pill'+(s?' sim':'');m.textContent=T(s?'mode_sim':'mode_real');
  drawEtat();
- if(CUR==='donnees'){if(add&&!typing('#don'))drawDon();else liveDon();}
+ if(CUR==='donnees'){STALE=STALE||add;if(STALE&&!typing('#don'))drawDon();else liveDon();}
  if(CUR==='appareils'){if(appKey()!==APPK&&!typing('#app'))drawApp();else liveApp();}
  if(CUR==='sim'){drawSw();drawState();}}
 function render(){drawEtat();if(CUR==='donnees')drawDon();if(CUR==='appareils')drawApp();}
@@ -812,12 +876,13 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
  if(d.t){show(d.t);return;}
  switch(d.act){
  case 'go':go(d.k,d.v);break;
- case 'hide':localStorage.setItem('hide',JSON.stringify(hidden().concat(d.v).slice(-60)));drawEtat();break;
- case 'unhide':localStorage.removeItem('hide');drawEtat();break;
+ case 'hide':localStorage.setItem(HK(),JSON.stringify(hidden().concat(d.v).slice(-60)));drawEtat();break;
+ case 'unhide':localStorage.removeItem(HK());drawEtat();break;
  case 'open':if(OPEN.has(d.v))OPEN.delete(d.v);else OPEN.add(d.v);drawDon();break;
  case 'sugg':setName(d.id,d.v);drawApp();break;
  case 'repl':replaceDev(d.id,d.v);break;
- case 'forget':{const s=ARB.sources.find(x=>x.key===d.v);ARB.units.forEach(u=>{u.sel=u.sel.filter(k=>srcOf(ARB,k)!==s);});ARB.sources=ARB.sources.filter(x=>x!==s);drawApp();touch();break;}
+ case 'forget':{const s=ARB.sources.find(x=>x.key===d.v);ARB.units.forEach(u=>{u.sel=u.sel.filter(k=>srcOf(ARB,k)!==s);});ARB.sources=ARB.sources.filter(x=>x!==s);fold();drawApp();touch();break;}
+ case 'undo':undoLast();break;
  case 'sw':{const on=d.v==='1';if(!SIM)break;if(!simChain()){SIM.enabled=on;SIMMSG=['',0];drawSw();pushSim();}else if(on===!!SIM.running&&!switching())break;else if(on&&!d.ok){ASK=true;drawSw();}else doSwitch(on);break;}
  case 'ask0':ASK=false;drawSw();break;
  default:if(d.r!==undefined)edit(e,t);}});
@@ -834,9 +899,9 @@ const HOW=[
 [['Changer l’appareil préféré pour une donnée','Change the preferred device for a data item'],['Onglet <b>Données</b>, cliquez sur la ligne, puis montez l’appareil voulu avec ↑. Rien n’est appliqué avant <b>Enregistrer</b>, en bas de l’écran.','<b>Data</b> tab, click the row, then move the device up with ↑. Nothing is applied until you press <b>Save</b> at the bottom of the screen.'],'donnees'],
 [['Remplacer un appareil en panne','Replace a failed device'],['Branchez le nouveau, puis onglet <b>Appareils</b> : à côté du nouveau venu, « Il remplace … » lui donne le nom et tous les réglages de l’ancien.','Plug in the new one, then <b>Devices</b> tab: next to the newcomer, “It replaces …” gives it the name and all the settings of the old one.'],'appareils'],
 [['Ajouter un appareil','Add a device'],['Il apparaît seul dans <b>Appareils</b>. Donnez-lui un nom, puis ajoutez-le aux données voulues dans <b>Données</b>.','It appears by itself in <b>Devices</b>. Name it, then add it to the data you want in <b>Data</b>.'],'appareils'],
-[['Un appareil dit n’importe quoi','A device is sending nonsense'],['Pour une seule donnée : <b>Données</b>, puis Retirer. Pour tout ce qu’il envoie : <b>Appareils</b>, puis Ignorer.','For one data item: <b>Data</b>, then Remove. For everything it sends: <b>Devices</b>, then Ignore.'],'donnees'],
+[['Un appareil dit n’importe quoi','A device is sending nonsense'],['Pour une seule donnée : <b>Données</b>, puis Retirer. Pour tout ce qu’il envoie : <b>Appareils</b>, puis Ignorer (sauf ses cibles AIS en 0183).','For one data item: <b>Data</b>, then Remove. For everything it sends: <b>Devices</b>, then Ignore (except its AIS targets on 0183).'],'donnees'],
 [['Brancher qtVlm ou une tablette','Connect qtVlm or a tablet'],['Connexion <b>TCP</b> vers cet ordinateur ({0}). Port <b>10110</b> pour le NMEA 0183 (instruments et AIS), ou <b>2700</b> pour le NMEA 2000. Ce sont les ports d’origine ; ils ont pu être changés à l’installation. Un seul des deux suffit.','<b>TCP</b> connection to this computer ({0}). Port <b>10110</b> for NMEA 0183 (instruments and AIS), or <b>2700</b> for NMEA 2000. These are the default ports; they may have been changed at installation. One of the two is enough.'],''],
-[['Revenir sur une erreur','Undo a mistake'],['Avant d’enregistrer : <b>Tout annuler</b>. Juste après : <b>Revenir en arrière</b>, dans le message vert. Plus tard : la version précédente est dans le même dossier que la configuration, avec l’extension .bak.','Before saving: <b>Discard all</b>. Right after: <b>Undo</b>, in the green message. Later: the previous version is in the same folder as the configuration, with the .bak extension.'],'']];
+[['Revenir sur une erreur','Undo a mistake'],['Avant d’enregistrer : <b>Tout annuler</b>. Après : <b>Revenir en arrière</b> dans le message vert ou, tant que la page reste ouverte, « Rétablir les réglages d’avant… » en haut de Données et d’Appareils. Plus tard : la version précédente est à côté de la configuration, d’origine /etc/n2k-mux/n2k-mux.ini.bak.','Before saving: <b>Discard all</b>. Afterwards: <b>Undo</b> in the green message or, as long as the page stays open, “Restore the settings from before…” at the top of Data and Devices. Later: the previous version is next to the configuration, by default /etc/n2k-mux/n2k-mux.ini.bak.'],'']];
 const GLO=[['PGN',['Numéro d’un type de message NMEA 2000. 127250, par exemple, est le cap.','Number of an NMEA 2000 message type. 127250, for example, is heading.']],['NMEA 2000 (N2K)',['Le réseau des instruments : un câble commun où chacun publie.','The instrument network: a shared cable where every device publishes.']],['NMEA 0183',['L’ancien format, en lignes de texte. HDT ou GLL sont des « phrases ».','The older format, lines of text. HDT or GLL are “sentences”.']],
 [['Secours','Backup'],['Appareil utilisé quand le préféré se tait plus de 5 secondes.','Device used when the preferred one is silent for more than 5 seconds.']],[['Fusion AIS','AIS merge'],['Deux récepteurs AIS réunis sans montrer deux fois le même navire.','Two AIS receivers combined without showing the same vessel twice.']],
 [['Route fond, vitesse fond','Course and speed over ground'],['COG, SOG : le déplacement réel, vu du GPS.','COG, SOG: actual motion, as seen by GPS.']],[['Cap, vitesse surface','Heading, speed through water'],['HDG, STW : où pointe l’étrave, vitesse sur l’eau.','HDG, STW: where the bow points, speed through the water.']],[['Vent vrai, vent apparent','True wind, apparent wind'],['TWD, TWA, TWS : direction, angle à l’étrave et force du vent réel. AWA, AWS : le vent ressenti à bord.','TWD, TWA, TWS: direction, angle off the bow and speed of the real wind. AWA, AWS: the wind felt on board.']]];

@@ -50,6 +50,7 @@ typedef struct {
 
 typedef struct {
     uint64_t      window_start;        /* début de la fenêtre (ms) */
+    uint64_t      started;             /* démarrage : publié en âge (up_s) */
     /* Dernier message reçu, toutes sources confondues. Horodatage ABSOLU : il
      * survit aux resets de fenêtre. Publié en âge dans le JSON, pour qu'un
      * consommateur distingue « chaîne vivante à 0 msg/s » de « chaîne morte ». */

@@ -2,7 +2,7 @@
 /* Copyright 2026 Olivier Zolli */
 
 /*
- * web.c — n2k-mux-web : interface de gestion web (Sources + Arbitrage).
+ * web.c — n2k-mux-web : interface de gestion web (État, Données, Appareils, Simulateur).
  *
  * Mini serveur HTTP zéro-dépendance (C11) servant une SPA + des points d'API :
  *   GET  /              → page unique (src/web_page.html, embarquée en gzip)
@@ -1224,7 +1224,7 @@ int main(int argc, char **argv)
                 "Usage : %s [config.ini] [--sources P] [--stats P] [--busmap P]\n"
                 "          [--port N] [--bind ADDR] [--reload-cmd CMD] [--auth user:pass]\n"
                 "  config.ini    fichier INI édité par l'interface\n"
-                "  --busmap P    carte (pgn/disc)->sources pour l'onglet Arbitrage\n"
+                "  --busmap P    carte (pgn/disc)->sources pour les onglets État et Données\n"
                 "  --port N      port d'écoute (défaut 8080)\n"
                 "  --bind ADDR   adresse d'écoute (défaut 127.0.0.1 ; 0.0.0.0 = LAN)\n"
                 "  --reload-cmd  commande lancée après sauvegarde (ex. \"pkill -HUP -x n2k-mux\")\n"
