@@ -1075,10 +1075,11 @@ mob = 1
       | sed -n '/<script>/,/<\/script>/p' | sed '1d;$d' > "$JS"
     kill "$WPID" 2>/dev/null
     run_case "syntaxe du JS de la page" node --check "$JS"
+    run_case "logique de la page (scripts/test-web-page.js)" node scripts/test-web-page.js
     # Enregistrer les noms ne doit PAS effacer une source configurée absente du
     # tableau (appareil éteint, ou chaîne simulée) ni son nom dans les règles.
     MJS=$(mktemp --suffix=.js)
-    { sed -n '/^function mergeSrcNames/,/^ return {sources:sources,rules:rules};}/p' "$JS"
+    { sed -n '/^const NEWK=/p;/^function mergeSrcNames/,/^ return {sources:sources,rules:rules};}/p' "$JS"
       cat <<'NODECHK'
 const ru={sources:[{name:'SCX',ident:'111'},{name:'DST_TB',ident:'222'}],
           rules:[{pgn:128267,disc:'',mode:'min',sources:['DST_BB','DST_TB']},

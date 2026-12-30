@@ -39,17 +39,28 @@ static const char *discriminant_of(int pgn, const jsonl_msg_t *m)
  * PGN inconnu d'ici : présumé porteur. */
 static bool carries_data(const jsonl_msg_t *m)
 {
-    const char *a = NULL, *b = NULL, *s;
+    const char *a, *b, *s;
     double v;
     switch (m->pgn) {
         case 129029:                       /* « no GNSS » : position sans valeur */
             if (jsonl_get_str(m, "Method", &s) && strcasestr(s, "no GNSS"))
                 return false;
-            a = "Latitude";
             break;
         case 126992: return jsonl_get_str(m, "Time", &s);
         case 129540: return jsonl_list_count(m) > 0;
-        case 129025: a = "Latitude";                  break;
+        default:     break;
+    }
+    if (!arb_data_fields(m->pgn, &a, &b))
+        return true;
+    return jsonl_get_num(m, a, &v) || (b && jsonl_get_num(m, b, &v));
+}
+
+bool arb_data_fields(int pgn, const char **pa, const char **pb)
+{
+    const char *a = NULL, *b = NULL;
+    switch (pgn) {
+        case 129029:
+        case 129025: a = "Latitude";    b = "Longitude"; break;
         case 129026: a = "COG";         b = "SOG";    break;
         case 129539: a = "HDOP";                      break;
         case 127250: a = "Heading";                   break;
@@ -65,9 +76,11 @@ static bool carries_data(const jsonl_msg_t *m)
         case 130312: a = "Actual Temperature";        break;
         case 130316: a = "Temperature";               break;
         case 130314: a = "Pressure";                  break;
-        default:     return true;
+        default:     return false;
     }
-    return jsonl_get_num(m, a, &v) || (b && jsonl_get_num(m, b, &v));
+    *pa = a;
+    *pb = b;
+    return true;
 }
 
 void arbiter_init(arbiter_t *a, const config_t *cfg, const registry_t *reg)

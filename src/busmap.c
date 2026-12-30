@@ -3,6 +3,7 @@
 
 #include "busmap.h"
 #include "strutil.h"
+#include <math.h>
 #include <string.h>
 #include <stdio.h>
 #include "atomicfile.h"
@@ -30,6 +31,35 @@ static int is_infra_pgn(int pgn)
            pgn == 126996 || pgn == 126998;
 }
 
+/* Relève la donnée principale du message pour l'affichage. Appelé pour chaque
+ * message mais ne lit les champs qu'une fois par seconde et par source : l'UI
+ * n'est publiée que toutes les 5 s, le chemin critique n'a pas à payer plus. */
+static void read_value(bm_entry_t *e, const jsonl_msg_t *m, uint64_t now)
+{
+    const char *f[2], *s;
+    if (e->vlast && now - e->vlast < BUSMAP_VALUE_MS)
+        return;
+    e->vlast = now ? now : 1;
+    e->nv = 0;
+    if (m->pgn == 126992) {                 /* heure : secondes depuis minuit */
+        int hh, mm;
+        double ss;
+        if (jsonl_get_str(m, "Time", &s) && sscanf(s, "%d:%d:%lf", &hh, &mm, &ss) == 3)
+            e->v[e->nv++] = hh * 3600 + mm * 60 + ss;
+    } else if (m->pgn == 129540) {          /* satellites en vue */
+        if (jsonl_list_count(m) > 0)
+            e->v[e->nv++] = jsonl_list_count(m);
+    } else if (arb_data_fields(m->pgn, &f[0], &f[1])) {
+        /* Position tenue : une valeur absente à côté d'une présente (SOG sans
+         * COG, bateau arrêté) vaut NaN, publié null. Aucune des deux : nv = 0. */
+        int n = f[1] ? 2 : 1, got = 0;
+        for (int i = 0; i < n; i++)
+            if (jsonl_get_num(m, f[i], &e->v[i]) && isfinite(e->v[i])) got = 1;
+            else e->v[i] = NAN;
+        e->nv = got ? n : 0;
+    }
+}
+
 void busmap_observe(busmap_t *bm, const jsonl_msg_t *m,
                     const arb_decision_t *d, uint64_t now)
 {
@@ -49,6 +79,7 @@ void busmap_observe(busmap_t *bm, const jsonl_msg_t *m,
             e->last = now;
             if (d && d->identity)    snprintf(e->ident, sizeof e->ident, "%s", d->identity);
             if (d && d->source_name) snprintf(e->name,  sizeof e->name,  "%s", d->source_name);
+            read_value(e, m, now);
             return;
         }
     }
@@ -63,6 +94,7 @@ void busmap_observe(busmap_t *bm, const jsonl_msg_t *m,
     e->last = now;
     if (d && d->identity)    snprintf(e->ident, sizeof e->ident, "%s", d->identity);
     if (d && d->source_name) snprintf(e->name,  sizeof e->name,  "%s", d->source_name);
+    read_value(e, m, now);
 }
 
 /* Purge les entrées non vues depuis plus de BUSMAP_KEEP_MS. */
@@ -115,9 +147,19 @@ int busmap_to_json(busmap_t *bm, char *buf, size_t sz, uint64_t now)
             json_escape(ename, sizeof ename, e->name);
             int alive = (now - e->last) <= BUSMAP_ALIVE_MS;
             w = snprintf(buf + n, sz - n,
-                         "%s{\"src\":%d,\"ident\":\"%s\",\"name\":\"%s\",\"alive\":%s,\"status\":\"%s\"}",
+                         "%s{\"src\":%d,\"ident\":\"%s\",\"name\":\"%s\",\"alive\":%s,\"status\":\"%s\",\"v\":[",
                          first_src ? "" : ",", e->src, eident, ename,
                          alive ? "true" : "false", bm_status(e->result));
+            if (w < 0 || (size_t)w >= sz - n) return -1;
+            n += w;
+            for (int k = 0; k < e->nv; k++) {
+                const char *c = k ? "," : "";
+                w = isnan(e->v[k]) ? snprintf(buf + n, sz - n, "%snull", c)
+                                   : snprintf(buf + n, sz - n, "%s%.6f", c, e->v[k]);
+                if (w < 0 || (size_t)w >= sz - n) return -1;
+                n += w;
+            }
+            w = snprintf(buf + n, sz - n, "]}");
             if (w < 0 || (size_t)w >= sz - n) return -1;
             n += w;
             first_src = false;
@@ -135,7 +177,7 @@ int busmap_to_json(busmap_t *bm, char *buf, size_t sz, uint64_t now)
 
 int busmap_write(busmap_t *bm, const char *path, uint64_t now)
 {
-    static char buf[BUSMAP_MAX * 200 + 64];
+    static char buf[BUSMAP_MAX * 256 + 64];
     int len = busmap_to_json(bm, buf, sizeof buf, now);
     if (len < 0)
         return -1;

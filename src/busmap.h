@@ -26,6 +26,7 @@
 
 #define BUSMAP_MAX        256      /* (pgn,disc,src) distincts suivis */
 #define BUSMAP_ALIVE_MS   6000u    /* vivant si vu depuis moins de */
+#define BUSMAP_VALUE_MS   1000u    /* relevé des valeurs : au plus une fois par */
 #define BUSMAP_KEEP_MS    60000u   /* oublié (purgé) si non vu depuis plus de */
 
 typedef struct {
@@ -36,6 +37,9 @@ typedef struct {
     char     name[CFG_NAME_LEN];     /* nom logique ("" si non configuré) */
     int      result;                 /* arb_result_t observé (dernier) */
     uint64_t last;                   /* dernière observation (ms) */
+    double   v[2];                   /* dernière donnée principale (unités canboat) */
+    int      nv;                     /* nb de valeurs dans v[] (0 : sans mesure) */
+    uint64_t vlast;                  /* dernier relevé de v[] (ms) */
 } bm_entry_t;
 
 typedef struct {

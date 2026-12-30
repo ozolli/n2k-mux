@@ -90,4 +90,8 @@ const char *arbiter_current_source(const arbiter_t *a, int pgn, const char *disc
 /* Libellé lisible d'un résultat (pour logs/tests). */
 const char *arb_result_str(arb_result_t r);
 
+/* Champ(s) canboat portant la donnée PRINCIPALE d'un PGN (*b = NULL s'il n'y en
+ * a qu'un). false si le PGN n'est pas dans la table. */
+bool arb_data_fields(int pgn, const char **a, const char **b);
+
 #endif /* N2KMUX_ARBITER_H */

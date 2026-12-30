@@ -211,6 +211,7 @@ const reg_device_t *registry_observe(registry_t *r, const jsonl_msg_t *m)
         return NULL;
 
     d->seen++;
+    d->last = r->now;
     bump_pgn(d, m->pgn);
     recompute_ident(d);
     return d;

@@ -70,6 +70,7 @@ typedef struct {
     char     ident[REG_IDENT_LEN];
 
     unsigned long seen;              /* nb de messages observés pour ce device */
+    uint64_t      last;              /* registry_t.now au dernier message */
 
     /* PGN publiés par ce device (liste + compteur), pour l'UI web / le diagnostic. */
     reg_pgn_t     pgns[REG_MAX_PGNS];
@@ -79,6 +80,7 @@ typedef struct {
 typedef struct {
     reg_device_t dev[REG_MAX_DEVICES];
     int          n;                  /* nb d'emplacements entamés */
+    uint64_t     now;                /* horloge (ms), tenue par l'appelant ; 0 = sans */
 } registry_t;
 
 /* Réinitialise la table. */

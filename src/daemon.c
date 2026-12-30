@@ -599,6 +599,7 @@ int main(int argc, char **argv)
         /* publication périodique des sources vues (pour la GUI) */
         if ((sources_path || losers_path || busmap_path) &&
             now - last_sources >= (uint64_t)sources_interval * 1000u) {
+            reg.now = now;
             if (sources_path) sources_write(&reg, sources_path);
             if (losers_path)  drop_dirty = true;     /* purge des entrées périmées */
             if (busmap_path)  busmap_write(&bm, busmap_path, now);
@@ -653,6 +654,7 @@ int main(int argc, char **argv)
         jsonl_msg_t m;
         if (jsonl_parse(line, &m)) {
             n_lines++;
+            reg.now = now;
             registry_observe(&reg, &m);
             if (m.has_pgn)
                 stats_observe(&st, m.pgn, now);   /* tout le trafic vu (avant filtres) */

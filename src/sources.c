@@ -36,8 +36,9 @@ int sources_to_json(const registry_t *r, char *buf, size_t sz)
         json_escape(emodel, sizeof emodel, d->model);
         json_escape(eserial, sizeof eserial, d->serial);
         w = snprintf(buf + n, sz - n,
-                     "%s{\"src\":%d,\"ident\":\"%s\",\"mfg\":\"%s\",\"model\":\"%s\",\"serial\":\"%s\",\"seen\":%lu,\"pgns\":[",
-                     first ? "" : ",", d->src, eident, emfg, emodel, eserial, d->seen);
+                     "%s{\"src\":%d,\"ident\":\"%s\",\"mfg\":\"%s\",\"model\":\"%s\",\"serial\":\"%s\",\"seen\":%lu,\"age_s\":%lu,\"pgns\":[",
+                     first ? "" : ",", d->src, eident, emfg, emodel, eserial, d->seen,
+                     (unsigned long)((r->now - d->last) / 1000u));
         if (w < 0 || (size_t)w >= sz - n) return -1;
         n += w;
         for (int j = 0; j < d->n_pgns; j++) {
